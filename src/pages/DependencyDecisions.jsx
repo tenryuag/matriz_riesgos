@@ -10,7 +10,8 @@ import { useMeasurement } from "@/hooks/useMeasurement";
 import SaveStatusBar from "@/components/SaveStatusBar";
 import DependencyHeader from "@/components/dependency/DependencyHeader";
 import AutoTextarea from "@/components/dependency/AutoTextarea";
-import { FIELD_CLASS, measurementLabel } from "@/components/dependency/styles";
+import FieldBox, { FIELD_INNER_CLASS } from "@/components/dependency/FieldBox";
+import { measurementLabel } from "@/components/dependency/styles";
 import { DepDecision, newRowId } from "@/api/dependency";
 import {
   INTERVENTIONS,
@@ -41,6 +42,9 @@ import {
 //                      intervención + minutos / por qué + acciones. Ahí los
 //                      minutos se adelantan con `order` para que cada selector
 //                      tenga casi todo el ancho.
+// En los tres, las cajas de un mismo renglón miden lo mismo (FieldBox): la
+// fila estira sus celdas y cada caja llena la suya; por eso las etiquetas van
+// siempre en una sola línea.
 
 const NO_DATE = "sin-fecha";
 
@@ -79,7 +83,7 @@ const byPosition = (a, b) => a.position - b.position;
 function WrapSelect({ id, label, value, onChange, options, emptyLabel, emptyOption }) {
   const current = options.find((o) => o.key === value);
   return (
-    <div className="relative w-full min-h-[2.625rem] p-2.5 pr-8 rounded-xl glass text-sm text-foreground focus-within:border-accent">
+    <div className="relative flex-1 w-full min-h-[2.75rem] p-2.5 pr-8 rounded-xl glass text-sm text-foreground focus-within:border-accent">
       <span className={`block leading-5 ${current ? "" : "text-muted opacity-60"}`}>{current ? current.label : emptyLabel}</span>
       <ChevronDown className="absolute right-2.5 top-3 w-4 h-4 text-muted pointer-events-none" aria-hidden="true" />
       <select
@@ -155,51 +159,55 @@ MoveDayButton.propTypes = {
 
 // Un registro: fila de la tabla, dos renglones o campos apilados, según el ancho.
 function DecisionRow({ row, onChange, onMove, onRemove, onEnter }) {
-  const label = "cq-lg:hidden block text-xs text-muted mb-1";
+  const label = "cq-lg:hidden block text-xs text-muted mb-1 truncate";
   const set = (field) => (value) => onChange(row.id, field, value);
   return (
     <div
       data-decision-row
-      className={`grid grid-cols-[minmax(0,1fr)_5rem] cq-md:grid-cols-12 gap-2 ${COLS} cq-lg:items-start p-3 cq-lg:p-0 rounded-2xl cq-lg:rounded-none border border-[var(--card-border)] cq-lg:border-0`}
+      className={`grid grid-cols-[minmax(0,1fr)_5rem] cq-md:grid-cols-12 gap-2 ${COLS} p-3 cq-lg:p-0 rounded-2xl cq-lg:rounded-none border border-[var(--card-border)] cq-lg:border-0`}
     >
-      <div className="order-1 cq-md:order-none col-span-2 cq-md:col-span-4 cq-lg:col-span-1">
+      <div className="flex flex-col order-1 cq-md:order-none col-span-2 cq-md:col-span-5 cq-lg:col-span-1">
         <label htmlFor={`dr-${row.id}`} className={label}>
           Área / persona que solicita ayuda
         </label>
-        <AutoTextarea
-          id={`dr-${row.id}`}
-          aria-label="Área o persona que solicita ayuda"
-          value={row.requester}
-          onChange={(v) => set("requester")(v.replace(/\n/g, " "))}
-          onKeyDown={(e) => {
-            // Es un dato de una línea: Enter pasa a la situación.
-            if (e.key === "Enter") {
-              e.preventDefault();
-              document.getElementById(`ds-${row.id}`)?.focus();
-            }
-          }}
-          maxLength={300}
-          minRows={1}
-          placeholder="Quién acudió a ti"
-          className={FIELD_CLASS}
-        />
+        <FieldBox>
+          <AutoTextarea
+            id={`dr-${row.id}`}
+            aria-label="Área o persona que solicita ayuda"
+            value={row.requester}
+            onChange={(v) => set("requester")(v.replace(/\n/g, " "))}
+            onKeyDown={(e) => {
+              // Es un dato de una línea: Enter pasa a la situación.
+              if (e.key === "Enter") {
+                e.preventDefault();
+                document.getElementById(`ds-${row.id}`)?.focus();
+              }
+            }}
+            maxLength={300}
+            minRows={1}
+            placeholder="Quién acudió a ti"
+            className={FIELD_INNER_CLASS}
+          />
+        </FieldBox>
       </div>
-      <div className="order-2 cq-md:order-none col-span-2 cq-md:col-span-8 cq-lg:col-span-1">
+      <div className="flex flex-col order-2 cq-md:order-none col-span-2 cq-md:col-span-7 cq-lg:col-span-1">
         <label htmlFor={`ds-${row.id}`} className={label}>
           Situación o decisión solicitada
         </label>
-        <AutoTextarea
-          id={`ds-${row.id}`}
-          aria-label="Situación o decisión solicitada"
-          value={row.description}
-          onChange={set("description")}
-          maxLength={2000}
-          minRows={1}
-          placeholder="Qué te pidieron resolver, decidir o autorizar"
-          className={FIELD_CLASS}
-        />
+        <FieldBox>
+          <AutoTextarea
+            id={`ds-${row.id}`}
+            aria-label="Situación o decisión solicitada"
+            value={row.description}
+            onChange={set("description")}
+            maxLength={2000}
+            minRows={1}
+            placeholder="Qué te pidieron resolver, decidir o autorizar"
+            className={FIELD_INNER_CLASS}
+          />
+        </FieldBox>
       </div>
-      <div className="order-3 cq-md:order-none cq-md:col-span-4 cq-lg:col-span-1">
+      <div className="flex flex-col order-3 cq-md:order-none cq-md:col-span-4 cq-lg:col-span-1">
         <label htmlFor={`di-${row.id}`} className={label}>
           Tipo de intervención
         </label>
@@ -213,7 +221,7 @@ function DecisionRow({ row, onChange, onMove, onRemove, onEnter }) {
           emptyOption="Elige lo que realmente hiciste"
         />
       </div>
-      <div className="order-5 cq-md:order-none cq-md:col-span-4 cq-lg:col-span-1">
+      <div className="flex flex-col order-5 cq-md:order-none cq-md:col-span-4 cq-lg:col-span-1">
         <label htmlFor={`dw-${row.id}`} className={label}>
           ¿Por qué llegó a ti?
         </label>
@@ -227,29 +235,31 @@ function DecisionRow({ row, onChange, onMove, onRemove, onEnter }) {
           emptyOption="Si no lo sabes, déjalo en blanco"
         />
       </div>
-      <div className="order-4 cq-md:order-none cq-md:col-span-2 cq-lg:col-span-1">
+      <div className="flex flex-col order-4 cq-md:order-none cq-md:col-span-2 cq-lg:col-span-1">
         <label htmlFor={`dm-${row.id}`} className={label}>
           Tiempo (min)
         </label>
-        <input
-          id={`dm-${row.id}`}
-          type="number"
-          inputMode="numeric"
-          min="0"
-          max="1440"
-          step="1"
-          aria-label="Tiempo invertido en minutos"
-          value={row.minutes}
-          onChange={(e) => set("minutes")(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              onEnter(row);
-            }
-          }}
-          placeholder="min"
-          className={`${FIELD_CLASS} text-right`}
-        />
+        <FieldBox>
+          <input
+            id={`dm-${row.id}`}
+            type="number"
+            inputMode="numeric"
+            min="0"
+            max="1440"
+            step="1"
+            aria-label="Tiempo invertido en minutos"
+            value={row.minutes}
+            onChange={(e) => set("minutes")(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onEnter(row);
+              }
+            }}
+            placeholder="min"
+            className={`${FIELD_INNER_CLASS} text-right`}
+          />
+        </FieldBox>
       </div>
       <div className="order-6 cq-md:order-none cq-md:col-span-2 cq-lg:col-span-1 flex items-end justify-end cq-lg:items-start cq-lg:justify-start">
         <MoveDayButton value={row.decision_date} onChange={(date) => onMove(row.id, date)} />

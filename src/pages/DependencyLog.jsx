@@ -21,7 +21,8 @@ import SaveStatusBar from "@/components/SaveStatusBar";
 import DependencyHeader from "@/components/dependency/DependencyHeader";
 import AutoTextarea from "@/components/dependency/AutoTextarea";
 import CategoryChip from "@/components/dependency/CategoryChip";
-import { FIELD_CLASS, measurementLabel } from "@/components/dependency/styles";
+import FieldBox, { FIELD_INNER_CLASS } from "@/components/dependency/FieldBox";
+import { measurementLabel } from "@/components/dependency/styles";
 import { DepActivity, DepDecision, DepDiagnosis, newRowId } from "@/api/dependency";
 import { callIa, IaError } from "@/api/ia";
 import {
@@ -61,60 +62,71 @@ const toState = (a) => ({
 
 const sumMinutes = (list) => list.reduce((s, r) => s + (toMinutes(r.minutes) ?? 0), 0);
 
+// Las tres cajas de una fila (actividad, propósito y tiempo) miden lo mismo:
+// la fila estira sus celdas y cada caja (FieldBox) llena la suya.
 function ActivityRow({ row, index, category, showCategory, onChange, onRemove, onEnter }) {
   const label = "md:hidden block text-xs text-muted mb-1";
   return (
-    <div className="grid gap-2 md:grid-cols-[1.75rem_minmax(0,1.25fr)_minmax(0,1fr)_6.5rem_7.5rem_2.25rem] md:items-start p-3 md:p-0 rounded-2xl md:rounded-none border border-[var(--card-border)] md:border-0">
+    <div
+      data-activity-row
+      className="grid gap-2 md:grid-cols-[1.75rem_minmax(0,1.25fr)_minmax(0,1fr)_6.5rem_7.5rem_2.25rem] p-3 md:p-0 rounded-2xl md:rounded-none border border-[var(--card-border)] md:border-0"
+    >
       <span className="hidden md:block text-xs text-muted pt-3 text-right">{index + 1}</span>
-      <div>
+      <div className="flex flex-col">
         <label htmlFor={`act-${row.id}`} className={label}>
           Actividad específica
         </label>
-        <AutoTextarea
-          id={`act-${row.id}`}
-          value={row.description}
-          onChange={(v) => onChange(row.id, "description", v)}
-          placeholder="Qué hiciste, con quién y sobre qué"
-          maxLength={2000}
-          className={FIELD_CLASS}
-        />
+        <FieldBox>
+          <AutoTextarea
+            id={`act-${row.id}`}
+            value={row.description}
+            onChange={(v) => onChange(row.id, "description", v)}
+            placeholder="Qué hiciste, con quién y sobre qué"
+            maxLength={2000}
+            className={FIELD_INNER_CLASS}
+          />
+        </FieldBox>
       </div>
-      <div>
+      <div className="flex flex-col">
         <label htmlFor={`pur-${row.id}`} className={label}>
           Propósito / resultado buscado
         </label>
-        <AutoTextarea
-          id={`pur-${row.id}`}
-          value={row.purpose}
-          onChange={(v) => onChange(row.id, "purpose", v)}
-          placeholder="Para qué lo hiciste"
-          maxLength={2000}
-          className={FIELD_CLASS}
-        />
+        <FieldBox>
+          <AutoTextarea
+            id={`pur-${row.id}`}
+            value={row.purpose}
+            onChange={(v) => onChange(row.id, "purpose", v)}
+            placeholder="Para qué lo hiciste"
+            maxLength={2000}
+            className={FIELD_INNER_CLASS}
+          />
+        </FieldBox>
       </div>
-      <div className="flex items-end gap-3 md:block">
-        <div className="w-28 md:w-auto">
+      <div className="flex items-end gap-3 md:items-stretch">
+        <div className="w-28 md:w-full flex flex-col">
           <label htmlFor={`min-${row.id}`} className={label}>
             Tiempo (min)
           </label>
-          <input
-            id={`min-${row.id}`}
-            type="number"
-            inputMode="numeric"
-            min="0"
-            max="1440"
-            step="1"
-            value={row.minutes}
-            onChange={(e) => onChange(row.id, "minutes", e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                onEnter(row.id);
-              }
-            }}
-            placeholder="min"
-            className={`${FIELD_CLASS} text-right`}
-          />
+          <FieldBox>
+            <input
+              id={`min-${row.id}`}
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max="1440"
+              step="1"
+              value={row.minutes}
+              onChange={(e) => onChange(row.id, "minutes", e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  onEnter(row.id);
+                }
+              }}
+              placeholder="min"
+              className={`${FIELD_INNER_CLASS} text-right`}
+            />
+          </FieldBox>
         </div>
         {showCategory && (
           <div className="md:hidden pb-2.5">
@@ -136,7 +148,7 @@ function ActivityRow({ row, index, category, showCategory, onChange, onRemove, o
         type="button"
         data-edit
         onClick={() => onRemove(row)}
-        className="hidden md:block p-2.5 rounded-xl hover:bg-red-500/10 text-muted hover:text-red-500 transition-colors"
+        className="hidden md:block md:self-start p-2.5 rounded-xl hover:bg-red-500/10 text-muted hover:text-red-500 transition-colors"
         aria-label="Quitar actividad"
         title="Quitar actividad"
       >
