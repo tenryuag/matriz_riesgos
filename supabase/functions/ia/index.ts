@@ -25,7 +25,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-import { DEFAULT_MODEL, isConfigured } from './claude.ts'
+import { DEFAULT_MODEL, isConfigured, priceRatio } from './claude.ts'
 import { accessFor, can } from './context.ts'
 import { type Action, type ActionCtx, type Db, IaError, type Usage } from './types.ts'
 import { action as interpretarInforme } from './actions/informe.ts'
@@ -33,9 +33,9 @@ import { action as extraerEstados } from './actions/extraer.ts'
 import { action as sugerirRiesgo } from './actions/riesgo.ts'
 import { action as sugerirIniciativa } from './actions/iniciativa.ts'
 import { action as resumenEjecutivo } from './actions/resumen.ts'
-import { action as mapaDependencia } from './actions/mapa.ts'
+import { action as mapaDependencia, MAPA_MODEL } from './actions/mapa.ts'
 
-export const VERSION = '1.2.1'
+export const VERSION = '1.2.2'
 
 const ACTIONS: Record<string, Action> = {
   interpretar_informe: interpretarInforme,
@@ -64,7 +64,8 @@ const ESTIMATE: Record<string, number> = {
   sugerir_riesgo: 0.1,
   sugerir_iniciativa: 0.1,
   // Cada paso del mapa (clasificar, redactar) es una llamada y una reserva.
-  mapa_dependencia: 0.25,
+  // 0.25 es lo que cuesta un paso en Opus 5.5; se escala al modelo del mapa.
+  mapa_dependencia: Math.round(0.25 * priceRatio(MAPA_MODEL) * 100) / 100,
 }
 const LIMIT_MESSAGES: Record<string, string> = {
   limite_diario: 'Alcanzaste el límite diario del asistente',
@@ -207,6 +208,8 @@ Deno.serve(async (req) => {
       version: VERSION,
       configurado: isConfigured(),
       modelo: DEFAULT_MODEL,
+      // Acciones que usan un modelo distinto del general.
+      modelos: MAPA_MODEL === DEFAULT_MODEL ? {} : { mapa_dependencia: MAPA_MODEL },
       limites,
       uso: usoOut,
     })

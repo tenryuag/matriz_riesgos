@@ -268,10 +268,11 @@ En la app, `iaSavedResult(kind)` lee el guardado del usuario al abrir la pantall
 ## Modelo, prompts y precios
 
 - **Modelo:** `claude-opus-5-5` (`DEFAULT_MODEL`; el secreto `IA_MODEL` lo cambia sin redesplegar). `claude.ts` conoce los precios de `claude-opus-5-5`, `claude-sonnet-5-5` y `claude-haiku-5-5`; un modelo fuera de esa tabla se cobra como Opus 5.5 para la bitácora.
-- **Razonamiento:** se manda `thinking: { type: 'adaptive' }`. En Opus 5.5 el razonamiento siempre está activo y la profundidad la decide `output_config.effort` (`medium` por omisión; `askJson` acepta `effort` pero ninguna acción lo fija). Los tokens de razonamiento **se cobran como salida** y cuentan para `max_tokens`.
+- **Modelo por acción:** `askJson` acepta `model`. Hoy solo el Mapa de dependencia lo usa: `claude-sonnet-5-5` (`MAPA_MODEL`, secreto `IA_MODEL_MAPA`), con `effort: 'medium'`. La acción `estado` lo informa en `modelos.mapa_dependencia` y el panel «Uso de IA» lo muestra junto al modelo general. Ver `docs/MAPA-DEPENDENCIA.md`.
+- **Razonamiento:** se manda `thinking: { type: 'adaptive' }`. En Opus 5.5 y Sonnet 5.5 el razonamiento siempre está activo y la profundidad la decide `output_config.effort`. **El valor por omisión no es el mismo: `medium` en Opus 5.5 y `high` en Sonnet 5.5**, así que al pasar una acción a Sonnet hay que fijar `effort` (el Mapa lo fija en `medium`; las demás acciones no lo mandan y corren al `medium` de Opus). Los tokens de razonamiento **se cobran como salida** y cuentan para `max_tokens`.
 - **Salida estructurada:** `output_config.format = { type: 'json_schema', schema }`; la respuesta se parsea tal cual. `stop_reason = 'refusal'` → `rechazado`; `max_tokens` o sin texto → `incompleto` (ambos con su `usage`, que se registra).
 - **Caché de prompts:** el `system` de cada acción es texto estable (rol, reglas, catálogos: `ratioCatalogText()`, cuentas de captura, catálogo de riesgos, perspectivas) y va con `cache_control: { type: 'ephemeral' }`; los datos del usuario van en el mensaje. La primera llamada escribe el caché (1.25 × el precio de entrada) y las siguientes dentro de ~5 minutos lo leen a 5 % del precio; después vuelve a escribirse. Con uso esporádico casi todas las llamadas pagan la escritura, así que la estimación de abajo no cuenta con el caché.
-- **Reintentos:** el SDK reintenta 2 veces (`maxRetries: 2`) ante 429 / 5xx / red.
+- **Reintentos:** el SDK reintenta 1 vez (`maxRetries: 1`) ante 429 / 5xx / red.
 
 **Precios públicos** (USD por millón de tokens, tabla `PRICES` de `claude.ts`):
 
@@ -294,6 +295,8 @@ Cifras **aproximadas**, deducidas del tamaño de los prompts del código y de lo
 | `extraer_estados` | ≈ 2 800 (catálogo de cuentas) | PDF ≈ 1 500–3 000 por página; foto ≈ 1 500 por imagen (2–4 páginas ≈ 4 000–10 000) | ≈ 3 000–5 000 (≈ 700 por periodo del documento + razonamiento) | **≈ 0.08–0.15 USD** | 16 000 → 0.32 USD |
 | `sugerir_riesgo` | ≈ 1 900 (matriz + catálogo + perspectivas) | ≈ 1 500–2 500 (empresa + 15 riesgos) | ≈ 2 000–3 500 | **≈ 0.05–0.08 USD** | 16 000 → 0.32 USD |
 | `sugerir_iniciativa` | ≈ 1 300 | ≈ 1 000–2 000 (empresa + plan acotado + objetivo) | ≈ 2 000–3 500 | **≈ 0.05–0.08 USD** | 16 000 → 0.32 USD |
+
+El Mapa de dependencia no está en la tabla porque corre en Sonnet 5.5 (2 y 10 USD por millón de tokens de entrada y salida): cada paso (clasificar, redactar) reserva 0.13 USD, y un mapa completo son dos pasos, o hasta cuatro si hay reclasificación y corrección. Su costo real por paso aún no está medido con Claude.
 
 Con los topes por omisión, un usuario dispone de unas 15–30 llamadas al día (2 USD) sin pasar de 40, y el tope global de 150 USD en 30 días equivale a unas 1 000–2 000 llamadas. Un informe o un resumen que no cambió de datos no cuesta nada (resultado guardado).
 

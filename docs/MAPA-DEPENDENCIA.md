@@ -110,6 +110,17 @@ Requisitos: módulo `dependency`, permiso de edición y al menos cinco
 actividades con tiempo. Topes de gasto: los generales del asistente
 (`docs/IA.md`); cada paso cuenta como una llamada.
 
+**Modelo.** El mapa usa `claude-sonnet-5-5` (`MAPA_MODEL` en `mapa.ts`), que
+cuesta por token la mitad que `claude-opus-5-5`, el modelo de las demás
+acciones. El razonamiento va fijo en `effort: 'medium'`: Sonnet 5.5 razona a
+`high` si no se le indica, y eso se cobra como salida. Para cambiar el modelo
+sin redesplegar está el secreto `IA_MODEL_MAPA` (por ejemplo
+`claude-opus-5-5` si la clasificación o la redacción no convencen); el secreto
+general `IA_MODEL` no afecta al mapa. El costo que se reserva antes de cada
+paso se escala solo (0.13 USD con Sonnet, 0.25 con Opus) y cada diagnóstico
+guarda con qué modelo se generó. Cambiar de modelo no regenera los mapas que
+ya existen.
+
 ### Adaptación del prompt 2.1
 
 El prompt vive en `supabase/functions/ia/actions/mapa.ts` (`PROMPT_VERSION`,
@@ -143,7 +154,7 @@ npm run ia:check             # tipos y esquemas de la función ia
 
 Después de estrenar empresas (`docs/BD-LOCAL.md`), o junto con ello:
 
-1. Desplegar la función `ia` (1.2.1 o posterior; la 1.2.0 no tiene el botón de la Bitácora). Sirve antes y después.
+1. Desplegar la función `ia` (1.2.2 o posterior: la 1.2.0 no tiene el botón de la Bitácora y hasta la 1.2.1 el mapa corre en Opus 5.5, al doble de precio). Sirve antes y después.
 2. Correr `supabase-mapa-dependencia.sql` (después de los tres SQL de empresas).
 3. Publicar el código de la app.
 4. Asignar el módulo a las empresas que lo usarán (Administración → Empresas).

@@ -55,6 +55,15 @@ import {
 // Versión del método + revisión de esta adaptación. Súbela al cambiar el prompt.
 export const PROMPT_VERSION = `${METHOD_VERSION}-app.1`
 
+// Modelo del mapa: Sonnet 5.5, la mitad del precio por token de Opus 5.5 (el
+// modelo general del asistente). Clasificar una semana y redactar el
+// diagnóstico no pide más. El secreto IA_MODEL_MAPA lo cambia sin redesplegar
+// (p. ej. `claude-opus-5-5` si la redacción no convence); IA_MODEL no lo toca.
+export const MAPA_MODEL = Deno.env.get('IA_MODEL_MAPA') || 'claude-sonnet-5-5'
+// Profundidad del razonamiento, fija: sin esto Sonnet 5.5 razonaría a `high`
+// (su valor por omisión) y gastaría más salida que Opus 5.5 a su `medium`.
+const MAPA_EFFORT = 'medium' as const
+
 const KEYS = CATEGORY_KEYS as string[]
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -519,6 +528,8 @@ export const action: Action = {
         content: clasificarMessage(input, checks),
         schema: SCHEMA_CLASIFICAR,
         maxTokens: 16000,
+        model: MAPA_MODEL,
+        effort: MAPA_EFFORT,
       })
       const byN = new Map<number, string>()
       for (const c of data.clasificacion || []) if (KEYS.includes(c.categoria)) byN.set(Number(c.n), c.categoria)
@@ -583,6 +594,8 @@ export const action: Action = {
       content: redactarMessage(input, checks, classification, baseline, questions, allowReclass, correccion),
       schema: SCHEMA_REDACTAR,
       maxTokens: 16000,
+      model: MAPA_MODEL,
+      effort: MAPA_EFFORT,
     })
     const cost = Math.round((Number(diag.cost_usd || 0) + usage.cost_usd) * 1_000_000) / 1_000_000
 

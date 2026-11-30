@@ -6,9 +6,12 @@
 // objeto ya parseado más el uso (tokens y costo en USD). La app nunca toca la
 // API: la llave vive en el secreto ANTHROPIC_API_KEY de Supabase.
 //
-// Modelo: claude-opus-5-5 (secreto IA_MODEL para cambiarlo). En este modelo
-// el razonamiento (thinking) siempre está activo y la profundidad se controla
-// con output_config.effort (medium por omisión).
+// Modelo: claude-opus-5-5 (secreto IA_MODEL para cambiarlo). Una acción puede
+// pedir otro con `model` (el Mapa de dependencia usa claude-sonnet-5-5). En
+// los dos el razonamiento (thinking) siempre está activo y la profundidad se
+// controla con output_config.effort, cuyo valor por omisión NO es el mismo:
+// `medium` en Opus 5.5 y `high` en Sonnet 5.5. Quien cambie de modelo debe
+// fijar `effort`, o pagará razonamiento de más.
 // ============================================================
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.3.0'
 import { IaError, type Usage } from './types.ts'
@@ -22,6 +25,12 @@ const PRICES: Record<string, { input: number; output: number; cacheWrite: number
   'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
 }
+
+const priceOf = (model: string) => Object.entries(PRICES).find(([k]) => model.startsWith(k))?.[1] || PRICES['claude-opus-5-5']
+
+// Qué tan caro es un modelo frente a Opus 5.5 (1 = igual; Sonnet 5.5 = 0.5),
+// para escalar el costo que se reserva antes de cada llamada.
+export const priceRatio = (model: string) => priceOf(model).output / PRICES['claude-opus-5-5'].output
 
 export const isConfigured = () => !!Deno.env.get('ANTHROPIC_API_KEY')
 
@@ -44,7 +53,7 @@ function getClient(): Anthropic {
 }
 
 export function costFor(model: string, u: { input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number }) {
-  const p = Object.entries(PRICES).find(([k]) => model.startsWith(k))?.[1] || PRICES['claude-opus-5-5']
+  const p = priceOf(model)
   const usd =
     (u.input_tokens * p.input + u.output_tokens * p.output + u.cache_write_tokens * p.cacheWrite + u.cache_read_tokens * p.cacheRead) /
     1_000_000

@@ -185,17 +185,19 @@ if (client) {
   const body = res ? await res.json().catch(() => null) : null;
   if (!res || !body?.version) note(`función ia: sin respuesta útil (${res ? res.status : "sin conexión"}); hay que desplegarla en la rama`);
   else {
-    // 1.1.0 trajo el modo mentor; 1.2.0, el Mapa de dependencia; 1.2.1, «Clasificar con IA» en la Bitácora.
+    // 1.1.0 trajo el modo mentor; 1.2.0, el Mapa de dependencia; 1.2.1, «Clasificar con IA» en la Bitácora;
+    // 1.2.2, el Mapa con Sonnet 5.5.
     const [major, minor, patch = 0] = String(body.version || "0.0").split(".").map(Number);
-    const alDia = major > 1 || minor > 2 || (minor === 2 && patch >= 1);
+    const alDia = major > 1 || minor > 2 || (minor === 2 && patch >= 2);
     const falta = alDia
       ? ""
       : minor === 2
-        ? " — falta desplegar la 1.2.1 («Clasificar con IA» en la Bitácora)"
+        ? " — falta desplegar la 1.2.2 (el Mapa de dependencia con Sonnet 5.5)"
         : minor === 1
-          ? " — falta desplegar la 1.2.1 (Mapa de dependencia)"
-          : " — falta desplegar la 1.2.1 (modo mentor y Mapa de dependencia)";
-    note(`función ia: versión ${body.version}${falta}; llave de Anthropic ${body.configurado ? "puesta" : "SIN poner (el asistente responde «no configurado»)"}`);
+          ? " — falta desplegar la 1.2.2 (Mapa de dependencia)"
+          : " — falta desplegar la 1.2.2 (modo mentor y Mapa de dependencia)";
+    const mapa = body.modelos?.mapa_dependencia ? `; el Mapa usa ${body.modelos.mapa_dependencia}` : "";
+    note(`función ia: versión ${body.version}${falta}; modelo ${body.modelo || "?"}${mapa}; llave de Anthropic ${body.configurado ? "puesta" : "SIN poner (el asistente responde «no configurado»)"}`);
   }
 }
 

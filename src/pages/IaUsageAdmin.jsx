@@ -250,6 +250,11 @@ export default function IaUsageAdmin() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Dato label="Modelo">
             <span className="font-mono text-xs">{status.modelo || "—"}</span>
+            {status.modelos?.mapa_dependencia && (
+              <span className="block text-[11px] text-muted mt-0.5">
+                Mapa de dependencia: <span className="font-mono">{status.modelos.mapa_dependencia}</span>
+              </span>
+            )}
           </Dato>
           <Dato label="Tope diario por usuario">
             {limites ? (
