@@ -54,9 +54,32 @@ import {
 // - home: página a la que entra el módulo desde el selector.
 // - pages: elementos del menú lateral dentro del módulo. `external` marca un
 //   enlace que abre en pestaña nueva (ej. la documentación HTML).
+//
+// El orden del arreglo es el orden en pantalla (selector, empresas, equipo).
 // ============================================================
 
 export const MODULES = [
+  {
+    // Mapa de dependencia (VIA · Modo Director · Semana 1): el empresario
+    // registra una semana de actividades y de decisiones que le llegan; la
+    // app calcula la línea base y el asistente redacta el diagnóstico.
+    // Va primero a propósito: el orden de este arreglo es el orden en que se
+    // ven los módulos en el selector y en las listas de módulos.
+    key: "dependency",
+    nameKey: "moduleDependency",
+    descKey: "moduleDependencyDesc",
+    icon: Waypoints,
+    accent: "text-violet-500",
+    bg: "bg-violet-500/15",
+    status: "ready",
+    home: "DependencyHome",
+    pages: [
+      { pageKey: "DependencyHome", nameKey: "navDependencyHome", icon: Waypoints },
+      { pageKey: "DependencyLog", nameKey: "navDependencyLog", icon: NotebookPen },
+      { pageKey: "DependencyDecisions", nameKey: "navDependencyDecisions", icon: MessagesSquare },
+      { pageKey: "DependencyMap", nameKey: "navDependencyMap", icon: Waypoints },
+    ],
+  },
   {
     key: "risk",
     nameKey: "moduleRisk",
@@ -150,25 +173,6 @@ export const MODULES = [
       // Mockups anteriores; accesibles por URL sin aparecer en el menú.
       { pageKey: "SwotAnalysis", hidden: true },
       { pageKey: "BusinessAnalysis", hidden: true },
-    ],
-  },
-  {
-    // Mapa de dependencia (VIA · Modo Director · Semana 1): el empresario
-    // registra una semana de actividades y de decisiones que le llegan; la
-    // app calcula la línea base y el asistente redacta el diagnóstico.
-    key: "dependency",
-    nameKey: "moduleDependency",
-    descKey: "moduleDependencyDesc",
-    icon: Waypoints,
-    accent: "text-violet-500",
-    bg: "bg-violet-500/15",
-    status: "ready",
-    home: "DependencyHome",
-    pages: [
-      { pageKey: "DependencyHome", nameKey: "navDependencyHome", icon: Waypoints },
-      { pageKey: "DependencyLog", nameKey: "navDependencyLog", icon: NotebookPen },
-      { pageKey: "DependencyDecisions", nameKey: "navDependencyDecisions", icon: MessagesSquare },
-      { pageKey: "DependencyMap", nameKey: "navDependencyMap", icon: Waypoints },
     ],
   },
   {

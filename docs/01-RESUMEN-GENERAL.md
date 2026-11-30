@@ -1,5 +1,12 @@
 # 📋 Matriz de Riesgos — Resumen General
 
+> **Nombre del software (desde el 30-nov-2026): «Gestión empresarial - Mara Pérez».**
+> La matriz de riesgos pasó a ser uno de sus módulos («Gestión del Riesgo»), y
+> este documento describe ese módulo. El nombre vive en `index.html` (pestaña
+> del navegador) y en las claves `appName` / `appBrand` de
+> `src/components/LanguageContext.jsx`; el orden de los módulos, en
+> `src/config/modules.js`.
+
 ## Descripción del Proyecto
 
 **Matriz de Riesgos** es una aplicación web profesional de gestión de riesgos organizacionales. Permite la identificación, evaluación, mitigación y seguimiento de riesgos por departamento, siguiendo la metodología estándar de matrices de riesgo (probabilidad × impacto).

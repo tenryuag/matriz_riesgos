@@ -34,7 +34,11 @@ const translations = {
     unclassified: "Sin clasificar",
 
     // Layout & Login
-    riskManagement: "Matriz de Riesgos",
+    // Nombre del software: «Gestión empresarial - Mara Pérez». En pantalla va
+    // en dos líneas (nombre y marca); la pestaña del navegador (index.html)
+    // lleva el nombre completo.
+    appName: "Gestión empresarial",
+    appBrand: "Mara Pérez",
     professionalManagement: "Gestión Profesional",
     dashboard: "Dashboard",
     departments: "Departamentos",
@@ -964,7 +968,8 @@ const translations = {
     unclassified: "Unclassified",
 
     // Layout & Login
-    riskManagement: "Risk Manager",
+    appName: "Business Management",
+    appBrand: "Mara Pérez",
     professionalManagement: "Professional Management",
     dashboard: "Dashboard",
     departments: "Departments",

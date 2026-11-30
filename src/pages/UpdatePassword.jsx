@@ -188,7 +188,8 @@ const UpdatePasswordScreen = ({ theme, toggleTheme }) => {
               <div className="w-32 h-32 mb-8 bg-white/20 rounded-3xl flex items-center justify-center backdrop-blur-sm">
                 <AlertTriangle className="w-16 h-16 text-white" />
               </div>
-              <h1 className="text-5xl font-title text-white mb-6">{t('riskManagement') || 'Gestión del Riesgo'}</h1>
+              <h1 className="text-4xl xl:text-5xl font-title text-white mb-2">{t('appName')}</h1>
+              <p className="text-xl xl:text-2xl font-subtitle text-white/90 mb-6">{t('appBrand')}</p>
               <p className="text-xl text-white/90 mb-12 max-w-md">
                 {t('loginHeroSubtitle') || 'Platform for the integral management of corporate risks.'}
               </p>
@@ -216,8 +217,8 @@ const UpdatePasswordScreen = ({ theme, toggleTheme }) => {
                 <div className="w-20 h-20 mx-auto mb-6 glass rounded-2xl flex items-center justify-center">
                   <AlertTriangle className="w-10 h-10 text-accent" />
                 </div>
-                <h1 className="text-2xl font-title text-foreground mb-2">{t('riskManagement') || 'Gestión del Riesgo'}</h1>
-                <p className="text-muted">{t('professionalManagement') || 'Professional Management'}</p>
+                <h1 className="text-2xl font-title text-foreground mb-2">{t('appName')}</h1>
+                <p className="text-muted">{t('appBrand')}</p>
               </div>
 
               {/* Language & Theme Controls */}

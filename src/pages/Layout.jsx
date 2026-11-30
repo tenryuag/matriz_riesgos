@@ -142,7 +142,8 @@ const LoginScreen = ({ theme, toggleTheme, onLoginSuccess }) => {
           <div className="w-32 h-32 mb-8 bg-white/20 rounded-3xl flex items-center justify-center backdrop-blur-sm">
             <AlertTriangle className="w-16 h-16 text-white" />
           </div>
-          <h1 className="text-5xl font-title text-white mb-6">{t('riskManagement')}</h1>
+          <h1 className="text-4xl xl:text-5xl font-title text-white mb-2">{t('appName')}</h1>
+          <p className="text-xl xl:text-2xl font-subtitle text-white/90 mb-6">{t('appBrand')}</p>
           <p className="text-xl text-white/90 mb-12 max-w-md">
             {t('loginHeroSubtitle')}
           </p>
@@ -170,8 +171,8 @@ const LoginScreen = ({ theme, toggleTheme, onLoginSuccess }) => {
             <div className="w-20 h-20 mx-auto mb-6 glass rounded-2xl flex items-center justify-center">
               <AlertTriangle className="w-10 h-10 text-accent" />
             </div>
-            <h1 className="text-2xl font-title text-foreground mb-2">{t('riskManagement')}</h1>
-            <p className="text-muted">{t('professionalManagement')}</p>
+            <h1 className="text-2xl font-title text-foreground mb-2">{t('appName')}</h1>
+            <p className="text-muted">{t('appBrand')}</p>
           </div>
 
           {/* Language & Theme Controls */}
@@ -812,10 +813,10 @@ const AppLayout = ({ children, currentPageName }) => {
         {/* Barra superior: selector de módulos y placeholder "en desarrollo" */}
         {isLauncherMode && (
           <header className={`${actingCompany ? '' : 'sticky top-0'} z-30 glass-darker print:hidden`}>
-            <div className="max-w-7xl mx-auto px-6 lg:px-12 py-4 flex items-center justify-between gap-4">
-              <div>
-                <h1 className="font-title text-lg text-foreground">{t('riskManagement')}</h1>
-                <p className="text-xs text-accent">{t('professionalManagement')}</p>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 py-4 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h1 className="font-title text-base sm:text-lg leading-tight text-foreground">{t('appName')}</h1>
+                <p className="text-xs text-accent">{t('appBrand')}</p>
               </div>
               <div className="flex items-center gap-2">
                 <Button onClick={toggleTheme} variant="ghost" size="icon" className="nav-glass" title={theme === 'light' ? t('darkMode') : t('lightMode')}>
@@ -826,9 +827,11 @@ const AppLayout = ({ children, currentPageName }) => {
                 </Button>
                 {company && !actingCompany && (
                   <Link to={createPageUrl('Company')}>
-                    <Button variant="ghost" className="nav-glass text-foreground max-w-[16rem]" title={t('companyMyCompany')}>
-                      <Building2 className="w-4 h-4 mr-2 flex-shrink-0" />
-                      <span className="font-subtitle text-sm truncate">{company.name}</span>
+                    {/* En el teléfono va solo el icono: con el nombre, la barra se
+                        salía de la pantalla. */}
+                    <Button variant="ghost" className="nav-glass text-foreground max-w-[16rem] px-2.5 sm:px-4" title={t('companyMyCompany')} aria-label={`${t('companyMyCompany')}: ${company.name}`}>
+                      <Building2 className="w-4 h-4 sm:mr-2 flex-shrink-0" />
+                      <span className="hidden sm:inline font-subtitle text-sm truncate">{company.name}</span>
                     </Button>
                   </Link>
                 )}
