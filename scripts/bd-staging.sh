@@ -8,6 +8,7 @@
 #   npm run db:staging:funciones → despliega en la rama las funciones `ia` y `mcp` de este repo
 #   npm run db:staging:conectar  → apunta el sitio de staging (Netlify) a la rama
 #   npm run db:staging:mapa      → aplica en la rama el módulo Mapa de dependencia y lo prueba
+#   npm run db:staging:mapa:demo -- correo@…  → carga la semana de ejemplo (inventada) en la empresa de esa cuenta
 #
 # Producción solo se LEE (un volcado de sus datos). Todo lo que se escribe va
 # a la rama: sus credenciales las pide la CLI de Supabase en cada corrida
@@ -490,11 +491,28 @@ mapa() {
   echo "Tablas del módulo en la rama: $(uno "select count(*) from pg_tables where schemaname = 'public' and tablename like 'dep\_%'")"
 }
 
+# Semana de ejemplo del Mapa de dependencia (datos inventados) en la empresa de
+# una cuenta de la rama, para probar el módulo sin teclear una semana. Se puede
+# repetir: sustituye solo la medición de ejemplo anterior de esa empresa.
+mapa_demo() {
+  [ -n "$1" ] || { echo "Falta el correo de la cuenta: npm run db:staging:mapa:demo -- correo@…"; exit 1; }
+  rama; conectar_bd
+  echo "Destino: base de la rama «$RAMA» ($R_REF). Producción ($PROD) no se toca."
+  if [ "$(uno "select to_regclass('public.dep_measurements') is not null")" != "t" ]; then
+    echo "La rama aún no tiene el módulo. Corre antes: npm run db:staging:mapa"; exit 1
+  fi
+  local out
+  out=$(psql_rama -v "email=$1" < supabase-seed-mapa-demo.sql 2>&1) \
+    || { print -r -- "$out" | grep -E 'ERROR' | tail -3; echo "No se cargó la semana de ejemplo."; exit 1; }
+  print -r -- "$out" | sed -n 's/^.*NOTICE: *//p'
+}
+
 case "$1" in
   estado) estado ;;
   preparar) preparar ;;
   funciones) funciones ;;
   conectar) conectar ;;
   mapa) mapa ;;
-  *) echo "Uso: $0 estado | preparar | funciones | conectar | mapa   (RAMA=nombre para otra rama)"; exit 1 ;;
+  mapa-demo) mapa_demo "$2" ;;
+  *) echo "Uso: $0 estado | preparar | funciones | conectar | mapa | mapa-demo correo   (RAMA=nombre para otra rama)"; exit 1 ;;
 esac

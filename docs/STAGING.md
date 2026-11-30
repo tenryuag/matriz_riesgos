@@ -88,6 +88,17 @@ nada. Va después de `db:staging:funciones`, porque comprueba que la función
 `ia` ya conozca el análisis. Una copia nueva de producción lo borra: hay que
 volver a correrlo.
 
+Para probar el módulo sin teclear una semana completa:
+
+```bash
+npm run db:staging:mapa:demo -- correo@de-la-cuenta
+```
+
+Carga en la empresa de esa cuenta una medición de ejemplo con datos inventados
+(37 actividades y 9 decisiones) y le asigna el módulo. Se puede repetir:
+sustituye solo la medición de ejemplo anterior. Una copia nueva de producción
+también la borra.
+
 `npm run db:staging:estado` dice en cualquier momento qué hay en la rama, de
 cuándo es la copia, qué funciones y secretos tiene y si Netlify ya apunta a
 ella.

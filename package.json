@@ -17,6 +17,7 @@
     "db:staging:funciones": "scripts/bd-staging.sh funciones",
     "db:staging:conectar": "scripts/bd-staging.sh conectar",
     "db:staging:mapa": "scripts/bd-staging.sh mapa",
+    "db:staging:mapa:demo": "scripts/bd-staging.sh mapa-demo",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
