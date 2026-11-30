@@ -17,7 +17,7 @@ Fuentes del método (en `docs/`, sin versionar): `Prompt Cliente.docx`
 | Instrucciones | Inicio del módulo (`DependencyHome`) y las ayudas de cada pantalla |
 | Bitácora | `DependencyLog`: captura por día, desde computadora o celular |
 | Decisiones que tomas | `DependencyDecisions`, con las mismas dos listas |
-| Clasificación IA | La asigna el asistente; se ve en la bitácora después del análisis |
+| Clasificación IA | La asigna el asistente: con el botón «Clasificar con IA» de la Bitácora o al analizar la semana desde el Mapa |
 | Línea base | La calcula la app (`src/config/dependencyCalc.js`) con las fórmulas del Excel |
 | Mapa de dependencia | Seis apartados que redacta el asistente (`DependencyMap`) |
 
@@ -60,10 +60,23 @@ la hoja «Línea base» del ejemplo del método.
 
 ## Análisis (acción `mapa_dependencia` de la función `ia`)
 
-Body: `{ measurement_id, respuestas?: string[], reiniciar?: boolean }`. Cada
-petición hace como mucho **una** llamada a Claude y deja el avance en
-`dep_diagnoses.status`; la app repite la llamada mientras la respuesta sea
-`clasificado`.
+Body: `{ measurement_id, respuestas?: string[], reiniciar?: boolean,
+solo_clasificar?: boolean }`. Cada petición hace como mucho **una** llamada a
+Claude y deja el avance en `dep_diagnoses.status`; la app repite la llamada
+mientras la respuesta sea `clasificado`.
+
+El análisis se puede pedir de dos maneras, y las dos comparten el mismo
+diagnóstico:
+
+- **Desde el Mapa** («Analizar mi semana»): revisa los registros, deja agregar
+  aclaraciones y recorre todos los pasos.
+- **Desde la Bitácora** («Clasificar con IA», `solo_clasificar: true`): hace
+  solo el paso 1 y llena la columna «Clasificación IA». Nunca redacta: las
+  preguntas y el mapa siguen en la pantalla del Mapa, que retoma desde ahí sin
+  volver a clasificar. Si los registros cambian después, la Bitácora lo avisa
+  y ofrece volver a clasificar (misma huella `input_hash` que usa el Mapa).
+  Para agregar aclaraciones después de clasificar, el Mapa ofrece «Agregar
+  aclaraciones y volver a clasificar».
 
 1. **Clasificar.** Clasifica cada actividad (Dirección, Gestión, Supervisión,
    Operación) y propone de cero a tres preguntas de validación.
@@ -130,7 +143,7 @@ npm run ia:check             # tipos y esquemas de la función ia
 
 Después de estrenar empresas (`docs/BD-LOCAL.md`), o junto con ello:
 
-1. Desplegar la función `ia` (1.2.0 o posterior). Sirve antes y después.
+1. Desplegar la función `ia` (1.2.1 o posterior; la 1.2.0 no tiene el botón de la Bitácora). Sirve antes y después.
 2. Correr `supabase-mapa-dependencia.sql` (después de los tres SQL de empresas).
 3. Publicar el código de la app.
 4. Asignar el módulo a las empresas que lo usarán (Administración → Empresas).

@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
-import { NotebookPen, Plus, Trash2, CalendarPlus, ArrowRight, Info } from "lucide-react";
+import {
+  NotebookPen,
+  Plus,
+  Trash2,
+  CalendarPlus,
+  ArrowRight,
+  Info,
+  Sparkles,
+  AlertTriangle,
+  CheckCircle2,
+} from "lucide-react";
 import { createPageUrl } from "@/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,14 +22,25 @@ import DependencyHeader from "@/components/dependency/DependencyHeader";
 import AutoTextarea from "@/components/dependency/AutoTextarea";
 import CategoryChip from "@/components/dependency/CategoryChip";
 import { FIELD_CLASS, measurementLabel } from "@/components/dependency/styles";
-import { DepActivity, DepDiagnosis, newRowId } from "@/api/dependency";
-import { LIMITS, activityHasContent, formatDay, formatDuration, toMinutes } from "@/config/dependencyCalc";
+import { DepActivity, DepDecision, DepDiagnosis, newRowId } from "@/api/dependency";
+import { callIa, IaError } from "@/api/ia";
+import {
+  LIMITS,
+  activityHasContent,
+  buildInput,
+  formatDay,
+  formatDuration,
+  inputHash,
+  toMinutes,
+} from "@/config/dependencyCalc";
 
 // Bitácora de actividades (hoja «Bitácora» del método). Una fila por
 // actividad o bloque de trabajo: qué hiciste, con qué propósito y cuántos
 // minutos. Se captura día por día y se guarda sola; las filas en blanco no se
 // guardan. La columna «Clasificación IA» no se captura: la llena el
-// asistente al analizar la semana (pantalla «Mapa de dependencia»).
+// asistente, ya sea con el botón «Clasificar con IA» de esta pantalla (el
+// primer paso del análisis, sin redactar el mapa) o al analizar la semana en
+// la pantalla «Mapa de dependencia».
 
 const NO_DATE = "sin-fecha";
 
@@ -135,34 +156,142 @@ ActivityRow.propTypes = {
   onEnter: PropTypes.func.isRequired,
 };
 
+// Franja «Clasificación con IA»: pide la clasificación de la semana (el paso 1
+// del análisis) y dice si la que se ve corresponde a los registros actuales.
+//   state  'none' (nunca se ha clasificado) | 'current' | 'stale'
+function ClassificationBand({ state, status, questions, busy, error, tooFew, onClassify }) {
+  const mapLink = (label) => (
+    <Link to={createPageUrl("DependencyMap")} className="w-full sm:w-auto">
+      <Button variant="outline" className="glass hover:border-accent font-subtitle w-full sm:w-auto">
+        {label} <ArrowRight className="w-4 h-4 ml-2" />
+      </Button>
+    </Link>
+  );
+  const classifyButton = (label) => (
+    <Button data-edit onClick={onClassify} disabled={tooFew} className="font-subtitle w-full sm:w-auto">
+      <Sparkles className="w-4 h-4 mr-2" /> {label}
+    </Button>
+  );
+
+  let icon = <Sparkles className="w-4 h-4 mt-0.5 text-accent flex-shrink-0" />;
+  let title = "Clasificación con IA";
+  let detail = tooFew
+    ? `Registra al menos ${LIMITS.minActivities} actividades con su tiempo para que el asistente pueda clasificarlas.`
+    : "Cuando termines de registrar, el asistente asigna a cada actividad Dirección, Gestión, Supervisión u Operación. Es el primer paso del análisis.";
+  let action = classifyButton("Clasificar con IA");
+
+  if (busy) {
+    icon = (
+      <div className="w-4 h-4 mt-0.5 border-2 border-accent/30 border-t-accent rounded-full animate-spin flex-shrink-0" />
+    );
+    title = "Clasificando tus actividades…";
+    detail = "Puede tardar alrededor de un minuto. No cierres esta pantalla.";
+    action = null;
+  } else if (state === "stale") {
+    icon = <AlertTriangle className="w-4 h-4 mt-0.5 text-amber-500 flex-shrink-0" />;
+    title = "Tus registros cambiaron después de la última clasificación";
+    detail = "La columna «Clasificación IA» muestra la anterior.";
+    action = classifyButton("Volver a clasificar");
+  } else if (state === "current") {
+    icon = <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-600 dark:text-green-500 flex-shrink-0" />;
+    title = "Actividades clasificadas por el asistente";
+    if (status === "preguntas") {
+      detail =
+        questions === 1
+          ? "El asistente tiene una pregunta para ti antes de redactar el mapa."
+          : `El asistente tiene ${questions} preguntas para ti antes de redactar el mapa.`;
+      action = mapLink("Responder en el Mapa");
+    } else if (status === "listo") {
+      detail = "Es la clasificación con la que se generó tu mapa de dependencia.";
+      action = mapLink("Ver el Mapa");
+    } else {
+      detail = "El siguiente paso es generar tu mapa de dependencia.";
+      action = mapLink("Ir al Mapa");
+    }
+  }
+
+  return (
+    <div className="glass rounded-2xl px-4 py-3 space-y-3 print:hidden">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex items-start gap-2.5 flex-grow basis-64 text-sm" role={busy ? "status" : undefined}>
+          {icon}
+          <div>
+            <p className="font-subtitle">{title}</p>
+            <p className="text-xs text-muted">{detail}</p>
+          </div>
+        </div>
+        {action}
+      </div>
+      {error && !busy && (
+        <div
+          className={`p-3 rounded-xl text-sm ${
+            error.code === "no_configurado"
+              ? "bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400"
+              : "bg-red-500/10 border border-red-500/20 text-red-500"
+          }`}
+        >
+          {error.message}
+        </div>
+      )}
+    </div>
+  );
+}
+
+ClassificationBand.propTypes = {
+  state: PropTypes.oneOf(["none", "current", "stale"]).isRequired,
+  status: PropTypes.string,
+  questions: PropTypes.number,
+  busy: PropTypes.bool,
+  error: PropTypes.object,
+  tooFew: PropTypes.bool,
+  onClassify: PropTypes.func.isRequired,
+};
+
 export default function DependencyLog() {
   const { list, measurement, loading: loadingMeasurement, error: measurementError, select } = useMeasurement();
   const measurementId = measurement?.id || null;
   const [rows, setRows] = useState([]);
   const [loadedId, setLoadedId] = useState(null);
-  const [classification, setClassification] = useState(null);
+  const [diagnosis, setDiagnosis] = useState(null);
+  const [decisions, setDecisions] = useState(null); // para la huella de los registros; null si no cargaron
+  const [hash, setHash] = useState(null);
+  const [classifyingId, setClassifyingId] = useState(null);
+  const [iaError, setIaError] = useState(null);
   const [extraDays, setExtraDays] = useState([]); // días agregados que aún no tienen filas guardadas
   const [day, setDay] = useState(null);
   const [newDay, setNewDay] = useState(today());
   const [error, setError] = useState("");
   const saved = useRef(new Map());
+  const mounted = useRef(true);
+  const currentId = useRef(measurementId);
+  currentId.current = measurementId;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!measurementId) return undefined;
     let active = true;
     setError("");
+    setIaError(null);
     (async () => {
       try {
-        const [acts, diagnosis] = await Promise.all([
+        const [acts, diag, decs] = await Promise.all([
           DepActivity.list(measurementId),
           DepDiagnosis.get(measurementId).catch(() => null),
+          DepDecision.list(measurementId).catch(() => null),
         ]);
         if (!active) return;
         const mapped = acts.map(toState);
         saved.current = DepActivity.savedMap(mapped);
         setRows(mapped);
         setExtraDays([]);
-        setClassification(diagnosis?.classification || null);
+        setDiagnosis(diag);
+        setDecisions(decs);
         const dates = [...new Set(mapped.map((r) => r.activity_date || NO_DATE))].sort();
         setDay(dates.includes(today()) ? today() : dates[dates.length - 1] || null);
         setLoadedId(measurementId);
@@ -203,6 +332,8 @@ export default function DependencyLog() {
   }, [rows]);
 
   const captured = rows.filter(activityHasContent);
+  // Las que cuentan para el análisis: con descripción y con tiempo (misma regla que el servidor).
+  const usable = captured.filter((r) => r.description.trim() && (toMinutes(r.minutes) ?? 0) > 0).length;
   const realDays = days.filter((d) => d !== NO_DATE && (byDay[d] || []).some(activityHasContent)).length;
   const full = captured.length >= LIMITS.activities;
   const dayRows = (day && byDay[day]) || [];
@@ -259,6 +390,62 @@ export default function DependencyLog() {
     },
     [flush, select],
   );
+
+  // Huella de los registros que hay en pantalla, para saber si la
+  // clasificación guardada sigue correspondiendo a ellos (la misma cuenta que
+  // hace el servidor: bitácora, decisiones y aclaraciones de la medición).
+  const input = useMemo(() => {
+    if (!ready || !diagnosis || !decisions) return null;
+    return buildInput({ measurement, activities: rows, decisions });
+  }, [ready, diagnosis, decisions, measurement, rows]);
+
+  useEffect(() => {
+    if (!input) {
+      setHash(null);
+      return undefined;
+    }
+    let active = true;
+    inputHash(input).then((h) => {
+      if (active) setHash(h);
+    });
+    return () => {
+      active = false;
+    };
+  }, [input]);
+
+  const classification = diagnosis?.classification || null;
+  const classifying = !!measurementId && classifyingId === measurementId;
+  const stale = !!diagnosis && !!hash && diagnosis.input_hash !== hash;
+
+  // Pide solo la clasificación (paso 1 del análisis). Las preguntas de
+  // validación y la redacción del mapa siguen en la pantalla del Mapa.
+  const classify = async () => {
+    const id = measurementId;
+    if (!id || classifyingId) return;
+    if (
+      diagnosis?.status === "listo" &&
+      !window.confirm(
+        "Ya hay un mapa generado con los registros anteriores. Al volver a clasificar se descarta y habrá que generarlo de nuevo. ¿Continuar?",
+      )
+    ) {
+      return;
+    }
+    setClassifyingId(id);
+    setIaError(null);
+    try {
+      await flush();
+      await callIa("mapa_dependencia", { measurement_id: id, solo_clasificar: true });
+      const next = await DepDiagnosis.get(id);
+      if (mounted.current && currentId.current === id) setDiagnosis(next);
+    } catch (err) {
+      console.error("mapa_dependencia (clasificar):", err);
+      if (mounted.current && currentId.current === id) {
+        setIaError(err instanceof IaError ? err : new IaError("desconocido"));
+      }
+    } finally {
+      if (mounted.current) setClassifyingId(null);
+    }
+  };
 
   const loading = loadingMeasurement || (!!measurementId && !ready && !error);
   const showCategory = !!classification && Object.keys(classification).length > 0;
@@ -335,6 +522,16 @@ export default function DependencyLog() {
                 </li>
               </ul>
             </details>
+
+            <ClassificationBand
+              state={!showCategory ? "none" : stale ? "stale" : "current"}
+              status={diagnosis?.status}
+              questions={(diagnosis?.questions || []).length}
+              busy={classifying}
+              error={iaError}
+              tooFew={usable < LIMITS.minActivities}
+              onClassify={classify}
+            />
 
             {/* Días */}
             <div className="flex flex-wrap items-stretch gap-2" data-view-control>
@@ -441,11 +638,6 @@ export default function DependencyLog() {
                     {full && (
                       <span className="text-xs text-muted">
                         Llegaste al máximo de {LIMITS.activities} actividades por medición.
-                      </span>
-                    )}
-                    {showCategory && (
-                      <span className="text-xs text-muted">
-                        La clasificación es la del último análisis; si cambias registros, vuelve a analizar.
                       </span>
                     )}
                   </div>

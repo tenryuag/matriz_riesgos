@@ -24,7 +24,10 @@
 // El prompt es la versión 2.1 del método adaptada a la app: las reglas de
 // clasificación, análisis y redacción se conservan; lo relativo a abrir,
 // llenar y conservar el Excel no aplica. Body:
-//   { measurement_id, respuestas?: string[], reiniciar?: boolean }
+//   { measurement_id, respuestas?: string[], reiniciar?: boolean,
+//     solo_clasificar?: boolean }
+// `solo_clasificar` es el botón «Clasificar con IA» de la Bitácora: hace el
+// paso 1 si falta y nunca pasa a redactar (eso se pide desde el Mapa).
 // ============================================================
 import { askJson } from '../claude.ts'
 import { type Action, type Db, IaError, type Usage } from '../types.ts'
@@ -544,6 +547,12 @@ export const action: Action = {
         generated_at: null,
       })
       return { result: { estado: status }, usage, cached: false }
+    }
+
+    // La Bitácora solo pide la clasificación y ya existe para estos registros:
+    // no hay nada que generar (redactar se pide desde el Mapa).
+    if (ctx.body.solo_clasificar === true) {
+      return { result: { estado: diag.status }, usage: null, cached: true }
     }
 
     // ── Respuestas a las preguntas de validación ────────────────────────────

@@ -183,6 +183,9 @@ export default function DependencyMap() {
   const [hash, setHash] = useState(null);
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState(null);
+  // Volver a «Antes de analizar» con la clasificación ya hecha (por ejemplo,
+  // si se clasificó desde la Bitácora y faltó agregar una aclaración).
+  const [review, setReview] = useState(false);
   const [error, setError] = useState(null);
   const [loadError, setLoadError] = useState("");
   const mounted = useRef(true);
@@ -200,6 +203,7 @@ export default function DependencyMap() {
     let active = true;
     setLoadError("");
     setError(null);
+    setReview(false);
     (async () => {
       try {
         const [activities, decisions, diag] = await Promise.all([
@@ -301,6 +305,7 @@ export default function DependencyMap() {
       if (mounted.current) {
         setBusy(false);
         setPhase(null);
+        setReview(false);
       }
     }
   };
@@ -408,7 +413,7 @@ export default function DependencyMap() {
             )}
 
             {/* 1. Antes de analizar */}
-            {(!status || (stale && result)) && (
+            {(!status || (stale && result) || review) && (
               <Card className="glass print:hidden">
                 <CardContent className="p-6 space-y-5">
                   <div>
@@ -453,14 +458,30 @@ export default function DependencyMap() {
                   </div>
                   {!(stale && result) && (
                     <div className="flex flex-wrap items-center gap-3">
-                      <Button data-edit onClick={() => run()} disabled={busy || blocked} className="font-subtitle">
+                      <Button
+                        data-edit
+                        onClick={() => run(review && status ? { reiniciar: true } : {})}
+                        disabled={busy || blocked}
+                        className="font-subtitle"
+                      >
                         {busy ? <Spinner /> : <Sparkles className="w-4 h-4" />}
                         <span className="ml-2">Analizar mi semana</span>
                       </Button>
-                      <span className="text-xs text-muted">
-                        El asistente clasifica tus actividades, puede hacerte hasta {LIMITS.questions} preguntas y
-                        redacta el mapa.
-                      </span>
+                      {review && status && !busy ? (
+                        <>
+                          <Button variant="ghost" size="sm" onClick={() => setReview(false)} className="font-subtitle">
+                            Cancelar
+                          </Button>
+                          <span className="text-xs text-muted basis-full">
+                            El asistente volverá a clasificar tus actividades con estas aclaraciones.
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted">
+                          El asistente clasifica tus actividades, puede hacerte hasta {LIMITS.questions} preguntas y
+                          redacta el mapa.
+                        </span>
+                      )}
                     </div>
                   )}
                 </CardContent>
@@ -468,7 +489,7 @@ export default function DependencyMap() {
             )}
 
             {/* 2. Preguntas de validación */}
-            {status === "preguntas" && (
+            {status === "preguntas" && !review && (
               <Card className="glass border-accent/40 print:hidden">
                 <CardContent className="p-6 space-y-5">
                   <div>
@@ -501,29 +522,50 @@ export default function DependencyMap() {
                   {readOnly ? (
                     <p className="text-sm text-muted">Quien tenga permiso de edición debe responder para continuar.</p>
                   ) : (
-                    <Button
-                      data-edit
-                      onClick={() => run({ respuestas: questions.map((_, i) => answers[i] || "") })}
-                      disabled={busy}
-                      className="font-subtitle"
-                    >
-                      {busy ? <Spinner /> : <Sparkles className="w-4 h-4" />}
-                      <span className="ml-2">Generar mi mapa</span>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        data-edit
+                        onClick={() => run({ respuestas: questions.map((_, i) => answers[i] || "") })}
+                        disabled={busy}
+                        className="font-subtitle"
+                      >
+                        {busy ? <Spinner /> : <Sparkles className="w-4 h-4" />}
+                        <span className="ml-2">Generar mi mapa</span>
+                      </Button>
+                      <Button
+                        data-edit
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setReview(true)}
+                        disabled={busy}
+                        className="font-subtitle text-muted"
+                      >
+                        Agregar aclaraciones y volver a clasificar
+                      </Button>
+                    </div>
                   )}
                 </CardContent>
               </Card>
             )}
 
-            {/* El análisis quedó a medias (se cerró la pantalla o falló un paso) */}
-            {status === "clasificado" && !busy && (
+            {/* Clasificado y sin mapa: se clasificó desde la Bitácora, o el análisis quedó a medias */}
+            {status === "clasificado" && !busy && !review && (
               <Card className="glass border-accent/40 print:hidden">
-                <CardContent className="p-6 flex flex-wrap items-center gap-4">
+                <CardContent className="p-6 flex flex-wrap items-center gap-x-4 gap-y-3">
                   <p className="text-sm flex-grow min-w-[14rem]">
                     Tus actividades ya están clasificadas; falta redactar el mapa.
                   </p>
                   <Button data-edit onClick={() => run()} className="font-subtitle">
-                    <Sparkles className="w-4 h-4 mr-2" /> Continuar el análisis
+                    <Sparkles className="w-4 h-4 mr-2" /> Generar mi mapa
+                  </Button>
+                  <Button
+                    data-edit
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setReview(true)}
+                    className="font-subtitle text-muted"
+                  >
+                    Agregar aclaraciones y volver a clasificar
                   </Button>
                 </CardContent>
               </Card>

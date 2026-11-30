@@ -74,7 +74,11 @@ export function useAutosave({ data, onSave, enabled = true, delay = 1500 }) {
   // Programa el guardado tras cada cambio real.
   useEffect(() => {
     if (!enabled || !armedRef.current) return;
-    if (serialized === baselineRef.current) return;
+    if (serialized === baselineRef.current) {
+      // Se deshizo el cambio antes de guardarlo: ya no hay nada pendiente.
+      setStatus((prev) => (prev === "pending" ? "idle" : prev));
+      return;
+    }
     setStatus("pending");
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flush, delay);
