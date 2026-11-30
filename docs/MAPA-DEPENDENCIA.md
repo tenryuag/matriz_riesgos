@@ -16,7 +16,7 @@ Fuentes del método (en `docs/`, sin versionar): `Prompt Cliente.docx`
 |---|---|
 | Instrucciones | Inicio del módulo (`DependencyHome`) y las ayudas de cada pantalla |
 | Bitácora | `DependencyLog`: captura por día, desde computadora o celular |
-| Decisiones que tomas | `DependencyDecisions`, con las mismas dos listas |
+| Decisiones que tomas | `DependencyDecisions`, con las mismas dos listas. Tabla agrupada por día: la fecha es el encabezado de cada grupo (con su subtotal), no una columna; un registro se pasa a otro día con el botón del calendario de su fila. El formato depende del ancho disponible: tabla, dos renglones por registro o campos apilados en el teléfono |
 | Clasificación IA | La asigna el asistente: con el botón «Clasificar con IA» de la Bitácora o al analizar la semana desde el Mapa |
 | Línea base | La calcula la app (`src/config/dependencyCalc.js`) con las fórmulas del Excel |
 | Mapa de dependencia | Seis apartados que redacta el asistente (`DependencyMap`) |

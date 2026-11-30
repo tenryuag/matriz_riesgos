@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
-import { MessagesSquare, Plus, Trash2, ArrowRight, Info } from "lucide-react";
+import { MessagesSquare, Plus, Trash2, ArrowRight, Info, CalendarDays, CalendarPlus, ChevronDown } from "lucide-react";
 import { createPageUrl } from "@/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
   LIMITS,
   REASONS,
   decisionHasContent,
+  formatDay,
   formatDuration,
   toMinutes,
 } from "@/config/dependencyCalc";
@@ -26,7 +27,30 @@ import {
 // llevaron a la atención del empresario durante la semana. Se guarda sola;
 // las filas en blanco no se guardan. Sus minutos nunca se suman a los de la
 // bitácora.
+//
+// Va como tabla agrupada por día: la fecha es el encabezado de cada grupo (no
+// una columna), para que la situación —el texto largo— tenga espacio y los
+// patrones (quién acude, por qué) se lean hacia abajo.
+//
+// El formato depende del ancho que tiene la tabla, no del de la ventana (con
+// el menú lateral, una laptop deja menos espacio que una tableta): variantes
+// `cq-md` y `cq-lg` de tailwind.config.js.
+//   · ancho (cq-lg)    tabla: una fila por registro, un solo encabezado
+//   · medio (cq-md)    dos renglones por registro, con etiquetas
+//   · angosto          campos apilados (teléfono): quién / situación /
+//                      intervención + minutos / por qué + acciones. Ahí los
+//                      minutos se adelantan con `order` para que cada selector
+//                      tenga casi todo el ancho.
 
+const NO_DATE = "sin-fecha";
+
+// Columnas de la tabla: quién · situación · intervención · por qué · minutos · acciones.
+const COLS =
+  "cq-lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)_minmax(0,1.25fr)_minmax(0,1.35fr)_4.75rem_4.5rem]";
+
+const ICON_BUTTON = "p-2.5 rounded-xl text-muted transition-colors";
+
+// Fecha local de hoy como AAAA-MM-DD (sin pasar por UTC).
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -43,110 +67,202 @@ const toState = (d) => ({
   position: d.position || 0,
 });
 
-function DecisionRow({ row, index, onChange, onRemove }) {
-  const label = "block text-xs text-muted mb-1";
-  const set = (field) => (e) => onChange(row.id, field, e?.target ? e.target.value : e);
+const sumMinutes = (list) => list.reduce((s, r) => s + (toMinutes(r.minutes) ?? 0), 0);
+// «25 min» en el subtotal de un día (el formato del módulo daría «0 h 25 min»).
+const shortDuration = (minutes) => (minutes < 60 ? `${minutes} min` : formatDuration(minutes));
+const byPosition = (a, b) => a.position - b.position;
+
+// Selector que muestra completa la opción elegida, en varias líneas si hace
+// falta: en una columna angosta, un <select> normal la corta («Intervención
+// habitu…»). El <select> de verdad va encima, transparente, así que el teclado
+// y la lista del teléfono siguen siendo los del sistema.
+function WrapSelect({ id, label, value, onChange, options, emptyLabel, emptyOption }) {
+  const current = options.find((o) => o.key === value);
   return (
-    <div className="glass rounded-2xl p-4 space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs text-muted font-subtitle">Registro {index + 1}</span>
+    <div className="relative w-full min-h-[2.625rem] p-2.5 pr-8 rounded-xl glass text-sm text-foreground focus-within:border-accent">
+      <span className={`block leading-5 ${current ? "" : "text-muted opacity-60"}`}>{current ? current.label : emptyLabel}</span>
+      <ChevronDown className="absolute right-2.5 top-3 w-4 h-4 text-muted pointer-events-none" aria-hidden="true" />
+      <select
+        id={id}
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+      >
+        <option value="">{emptyOption}</option>
+        {options.map((o) => (
+          <option key={o.key} value={o.key}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+WrapSelect.propTypes = {
+  id: PropTypes.string.isRequired,
+  label: PropTypes.string.isRequired,
+  value: PropTypes.string,
+  onChange: PropTypes.func.isRequired,
+  options: PropTypes.array.isRequired,
+  emptyLabel: PropTypes.string.isRequired,
+  emptyOption: PropTypes.string.isRequired,
+};
+
+// Pasa un registro a otro día: abre el calendario del navegador. La fecha ya
+// no es un campo de la fila (es el encabezado del grupo), así que se cambia
+// desde aquí.
+function MoveDayButton({ value, onChange }) {
+  const input = useRef(null);
+  const open = () => {
+    const el = input.current;
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+    }
+  };
+  return (
+    <span data-edit className="relative inline-flex">
+      <input
+        ref={input}
+        type="date"
+        value={value}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="absolute left-0 bottom-0 w-px h-px opacity-0 pointer-events-none"
+      />
+      <button
+        type="button"
+        onClick={open}
+        className={`${ICON_BUTTON} hover:bg-accent/10 hover:text-foreground`}
+        aria-label="Cambiar de día"
+        title="Cambiar de día"
+      >
+        <CalendarDays className="w-4 h-4" />
+      </button>
+    </span>
+  );
+}
+
+MoveDayButton.propTypes = {
+  value: PropTypes.string,
+  onChange: PropTypes.func.isRequired,
+};
+
+// Un registro: fila de la tabla, dos renglones o campos apilados, según el ancho.
+function DecisionRow({ row, onChange, onMove, onRemove, onEnter }) {
+  const label = "cq-lg:hidden block text-xs text-muted mb-1";
+  const set = (field) => (value) => onChange(row.id, field, value);
+  return (
+    <div
+      data-decision-row
+      className={`grid grid-cols-[minmax(0,1fr)_5rem] cq-md:grid-cols-12 gap-2 ${COLS} cq-lg:items-start p-3 cq-lg:p-0 rounded-2xl cq-lg:rounded-none border border-[var(--card-border)] cq-lg:border-0`}
+    >
+      <div className="order-1 cq-md:order-none col-span-2 cq-md:col-span-4 cq-lg:col-span-1">
+        <label htmlFor={`dr-${row.id}`} className={label}>
+          Área / persona que solicita ayuda
+        </label>
+        <AutoTextarea
+          id={`dr-${row.id}`}
+          aria-label="Área o persona que solicita ayuda"
+          value={row.requester}
+          onChange={(v) => set("requester")(v.replace(/\n/g, " "))}
+          onKeyDown={(e) => {
+            // Es un dato de una línea: Enter pasa a la situación.
+            if (e.key === "Enter") {
+              e.preventDefault();
+              document.getElementById(`ds-${row.id}`)?.focus();
+            }
+          }}
+          maxLength={300}
+          minRows={1}
+          placeholder="Quién acudió a ti"
+          className={FIELD_CLASS}
+        />
+      </div>
+      <div className="order-2 cq-md:order-none col-span-2 cq-md:col-span-8 cq-lg:col-span-1">
+        <label htmlFor={`ds-${row.id}`} className={label}>
+          Situación o decisión solicitada
+        </label>
+        <AutoTextarea
+          id={`ds-${row.id}`}
+          aria-label="Situación o decisión solicitada"
+          value={row.description}
+          onChange={set("description")}
+          maxLength={2000}
+          minRows={1}
+          placeholder="Qué te pidieron resolver, decidir o autorizar"
+          className={FIELD_CLASS}
+        />
+      </div>
+      <div className="order-3 cq-md:order-none cq-md:col-span-4 cq-lg:col-span-1">
+        <label htmlFor={`di-${row.id}`} className={label}>
+          Tipo de intervención
+        </label>
+        <WrapSelect
+          id={`di-${row.id}`}
+          label="Tipo de intervención requerida"
+          value={row.intervention}
+          onChange={set("intervention")}
+          options={INTERVENTIONS}
+          emptyLabel="Elige"
+          emptyOption="Elige lo que realmente hiciste"
+        />
+      </div>
+      <div className="order-5 cq-md:order-none cq-md:col-span-4 cq-lg:col-span-1">
+        <label htmlFor={`dw-${row.id}`} className={label}>
+          ¿Por qué llegó a ti?
+        </label>
+        <WrapSelect
+          id={`dw-${row.id}`}
+          label="¿Por qué llegó a ti?"
+          value={row.reason}
+          onChange={set("reason")}
+          options={REASONS}
+          emptyLabel="Opcional"
+          emptyOption="Si no lo sabes, déjalo en blanco"
+        />
+      </div>
+      <div className="order-4 cq-md:order-none cq-md:col-span-2 cq-lg:col-span-1">
+        <label htmlFor={`dm-${row.id}`} className={label}>
+          Tiempo (min)
+        </label>
+        <input
+          id={`dm-${row.id}`}
+          type="number"
+          inputMode="numeric"
+          min="0"
+          max="1440"
+          step="1"
+          aria-label="Tiempo invertido en minutos"
+          value={row.minutes}
+          onChange={(e) => set("minutes")(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onEnter(row);
+            }
+          }}
+          placeholder="min"
+          className={`${FIELD_CLASS} text-right`}
+        />
+      </div>
+      <div className="order-6 cq-md:order-none cq-md:col-span-2 cq-lg:col-span-1 flex items-end justify-end cq-lg:items-start cq-lg:justify-start">
+        <MoveDayButton value={row.decision_date} onChange={(date) => onMove(row.id, date)} />
         <button
           type="button"
           data-edit
           onClick={() => onRemove(row)}
-          className="p-2 rounded-xl hover:bg-red-500/10 text-muted hover:text-red-500 transition-colors"
+          className={`${ICON_BUTTON} hover:bg-red-500/10 hover:text-red-500`}
           aria-label="Quitar registro"
           title="Quitar registro"
         >
           <Trash2 className="w-4 h-4" />
         </button>
-      </div>
-      <div className="grid gap-3 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,2fr)]">
-        <div>
-          <label htmlFor={`dd-${row.id}`} className={label}>
-            Fecha
-          </label>
-          <input
-            id={`dd-${row.id}`}
-            type="date"
-            value={row.decision_date}
-            onChange={set("decision_date")}
-            className={FIELD_CLASS}
-          />
-        </div>
-        <div>
-          <label htmlFor={`dr-${row.id}`} className={label}>
-            Área / persona que solicita ayuda
-          </label>
-          <input
-            id={`dr-${row.id}`}
-            type="text"
-            value={row.requester}
-            onChange={set("requester")}
-            maxLength={300}
-            placeholder="Quién acudió a ti"
-            className={FIELD_CLASS}
-          />
-        </div>
-        <div>
-          <label htmlFor={`ds-${row.id}`} className={label}>
-            Situación o decisión solicitada
-          </label>
-          <AutoTextarea
-            id={`ds-${row.id}`}
-            value={row.description}
-            onChange={set("description")}
-            maxLength={2000}
-            minRows={1}
-            placeholder="Qué te pidieron resolver, decidir o autorizar"
-            className={FIELD_CLASS}
-          />
-        </div>
-      </div>
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_10rem]">
-        <div>
-          <label htmlFor={`di-${row.id}`} className={label}>
-            Tipo de intervención requerida
-          </label>
-          <select id={`di-${row.id}`} value={row.intervention} onChange={set("intervention")} className={FIELD_CLASS}>
-            <option value="">Elige lo que realmente hiciste</option>
-            {INTERVENTIONS.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`dw-${row.id}`} className={label}>
-            ¿Por qué llegó a ti?
-          </label>
-          <select id={`dw-${row.id}`} value={row.reason} onChange={set("reason")} className={FIELD_CLASS}>
-            <option value="">Si no lo sabes, déjalo en blanco</option>
-            {REASONS.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`dm-${row.id}`} className={label}>
-            Tiempo invertido (min)
-          </label>
-          <input
-            id={`dm-${row.id}`}
-            type="number"
-            inputMode="numeric"
-            min="0"
-            max="1440"
-            step="1"
-            value={row.minutes}
-            onChange={set("minutes")}
-            placeholder="min"
-            className={`${FIELD_CLASS} text-right`}
-          />
-        </div>
       </div>
     </div>
   );
@@ -154,9 +270,10 @@ function DecisionRow({ row, index, onChange, onRemove }) {
 
 DecisionRow.propTypes = {
   row: PropTypes.object.isRequired,
-  index: PropTypes.number.isRequired,
   onChange: PropTypes.func.isRequired,
+  onMove: PropTypes.func.isRequired,
   onRemove: PropTypes.func.isRequired,
+  onEnter: PropTypes.func.isRequired,
 };
 
 export default function DependencyDecisions() {
@@ -164,6 +281,7 @@ export default function DependencyDecisions() {
   const measurementId = measurement?.id || null;
   const [rows, setRows] = useState([]);
   const [loadedId, setLoadedId] = useState(null);
+  const [newDay, setNewDay] = useState(today());
   const [error, setError] = useState("");
   const saved = useRef(new Map());
 
@@ -198,40 +316,88 @@ export default function DependencyDecisions() {
     onSave: () => DepDecision.sync(measurementId, rows, saved.current),
   });
 
+  // Registros por día, en orden; los que no tienen fecha van al final.
+  const byDay = useMemo(() => {
+    const map = {};
+    rows.forEach((r) => {
+      const key = r.decision_date || NO_DATE;
+      (map[key] = map[key] || []).push(r);
+    });
+    Object.values(map).forEach((l) => l.sort(byPosition));
+    return map;
+  }, [rows]);
+
+  const days = useMemo(
+    () => Object.keys(byDay).sort((a, b) => (a === NO_DATE ? 1 : b === NO_DATE ? -1 : a < b ? -1 : 1)),
+    [byDay],
+  );
+
   const captured = rows.filter(decisionHasContent);
   const full = captured.length >= LIMITS.decisions;
-  const ordered = [...rows].sort((a, b) => a.position - b.position);
 
-  const addRow = () => {
-    if (full) return;
+  // Lleva el cursor al registro (y la pantalla, si quedó fuera de la vista).
+  const focusRow = (id) =>
+    setTimeout(() => {
+      const el = document.getElementById(`dr-${id}`);
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 0);
+
+  const addRow = (forDay) => {
+    if (!forDay || full) return;
     const id = newRowId();
-    setRows((prev) => {
-      const last = [...prev].sort((a, b) => a.position - b.position).pop();
-      return [
-        ...prev,
-        {
-          id,
-          // La fecha del registro anterior: lo normal es capturar varios del mismo día.
-          decision_date: last?.decision_date || today(),
-          requester: "",
-          description: "",
-          intervention: "",
-          reason: "",
-          minutes: "",
-          position: prev.reduce((m, r) => Math.max(m, r.position), -1) + 1,
-        },
-      ];
-    });
-    setTimeout(() => document.getElementById(`dr-${id}`)?.focus(), 0);
+    setRows((prev) => [
+      ...prev,
+      {
+        id,
+        decision_date: forDay === NO_DATE ? "" : forDay,
+        requester: "",
+        description: "",
+        intervention: "",
+        reason: "",
+        minutes: "",
+        position: prev.reduce((m, r) => Math.max(m, r.position), -1) + 1,
+      },
+    ]);
+    focusRow(id);
+  };
+
+  // Día nuevo (o uno que ya existe): deja un registro en blanco listo para escribir.
+  const addDay = () => {
+    if (!newDay) return;
+    const blank = (byDay[newDay] || []).find((r) => !decisionHasContent(r));
+    if (blank) focusRow(blank.id);
+    else addRow(newDay);
   };
 
   const handleChange = (id, field, value) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
   };
 
+  // Cambia el registro de día: queda al final del día de destino.
+  const handleMove = (id, date) => {
+    setRows((prev) => {
+      const row = prev.find((r) => r.id === id);
+      if (!row || row.decision_date === date) return prev;
+      const position = prev.reduce((m, r) => Math.max(m, r.position), -1) + 1;
+      return prev.map((r) => (r.id === id ? { ...r, decision_date: date, position } : r));
+    });
+    focusRow(id);
+  };
+
   const handleRemove = (row) => {
     if (decisionHasContent(row) && !window.confirm("¿Quitar este registro?")) return;
     setRows((prev) => prev.filter((r) => r.id !== row.id));
+  };
+
+  // Enter en el tiempo: en el último registro del día abre otro; si no, baja al siguiente.
+  const handleEnter = (row) => {
+    const key = row.decision_date || NO_DATE;
+    const dayRows = byDay[key] || [];
+    const next = dayRows[dayRows.findIndex((r) => r.id === row.id) + 1];
+    if (next) focusRow(next.id);
+    else addRow(key);
   };
 
   const handleSelect = useCallback(
@@ -243,10 +409,10 @@ export default function DependencyDecisions() {
   );
 
   const loading = loadingMeasurement || (!!measurementId && !ready && !error);
-  const totalMinutes = captured.reduce((s, r) => s + (toMinutes(r.minutes) ?? 0), 0);
+  const totalMinutes = sumMinutes(captured);
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-24">
+    <div className="space-y-6 max-w-6xl mx-auto pb-24">
       <DependencyHeader
         icon={MessagesSquare}
         title="Decisiones que tomas"
@@ -308,35 +474,101 @@ export default function DependencyDecisions() {
                   situación debería llegar a ti ni quién tendría que resolverla: el análisis buscará los patrones.
                 </li>
                 <li>Si no conoces un dato, déjalo en blanco en lugar de inventarlo.</li>
+                <li>
+                  Los registros van agrupados por día. Si uno quedó en el día equivocado, cámbialo con el botón del
+                  calendario de su fila.
+                </li>
               </ul>
             </details>
 
-            <div className="space-y-3">
-              {ordered.map((r, i) => (
-                <DecisionRow key={r.id} row={r} index={i} onChange={handleChange} onRemove={handleRemove} />
-              ))}
-            </div>
-
-            {rows.length === 0 && (
+            {days.length === 0 ? (
               <Card className="glass">
                 <CardContent className="p-6 text-sm text-muted">
-                  Aún no hay registros. Agrega uno cada vez que alguien acuda a ti para que decidas, autorices o
-                  resuelvas algo.
+                  Aún no hay registros. Elige la fecha y presiona «Agregar día»; después agrega un registro cada vez
+                  que alguien acuda a ti para que decidas, autorices o resuelvas algo.
+                </CardContent>
+              </Card>
+            ) : (
+              <Card className="glass">
+                <CardContent className="p-4 md:p-5">
+                  {/* El ancho de esta caja decide el formato (variantes cq-md / cq-lg). */}
+                  <div className="[container-type:inline-size]">
+                    {/* Encabezado de la tabla (en los otros formatos cada campo lleva su etiqueta) */}
+                    <div
+                      className={`hidden cq-lg:grid ${COLS} gap-2 items-end text-xs text-muted font-subtitle px-0.5 pb-3`}
+                      aria-hidden="true"
+                    >
+                      <span>Área / persona que solicita ayuda</span>
+                      <span>Situación o decisión solicitada</span>
+                      <span>Tipo de intervención</span>
+                      <span>¿Por qué llegó a ti?</span>
+                      <span className="text-right">Tiempo (min)</span>
+                      <span />
+                    </div>
+
+                    <div className="space-y-6 cq-lg:space-y-5">
+                      {days.map((day) => {
+                        const dayRows = byDay[day];
+                        const filled = dayRows.filter(decisionHasContent);
+                        const name = day === NO_DATE ? "Sin fecha" : formatDay(day, true);
+                        return (
+                          <section key={day} aria-label={name} data-decision-day={day} className="space-y-3 cq-lg:space-y-2">
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-[var(--card-border)] pb-1.5">
+                              <h2 className="font-subtitle text-base first-letter:uppercase">{name}</h2>
+                              <span className="text-xs text-muted">
+                                {filled.length === 0
+                                  ? "sin registros"
+                                  : `${filled.length} ${filled.length === 1 ? "registro" : "registros"} · ${shortDuration(sumMinutes(filled))}`}
+                              </span>
+                            </div>
+                            {dayRows.map((r) => (
+                              <DecisionRow
+                                key={r.id}
+                                row={r}
+                                onChange={handleChange}
+                                onMove={handleMove}
+                                onRemove={handleRemove}
+                                onEnter={handleEnter}
+                              />
+                            ))}
+                            <button
+                              type="button"
+                              data-edit
+                              onClick={() => addRow(day)}
+                              disabled={full}
+                              className="inline-flex items-center gap-1.5 py-1 text-sm font-subtitle text-accent hover:underline underline-offset-4 disabled:opacity-40 disabled:no-underline"
+                            >
+                              <Plus className="w-4 h-4" /> Agregar registro
+                            </button>
+                          </section>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  data-edit
-                  variant="outline"
-                  onClick={addRow}
-                  disabled={full}
-                  className="glass hover:border-accent font-subtitle"
-                >
-                  <Plus className="w-4 h-4 mr-2" /> Agregar registro
-                </Button>
+                <div data-edit className="flex items-center gap-2 glass rounded-xl px-2 py-1.5">
+                  <input
+                    type="date"
+                    value={newDay}
+                    onChange={(e) => setNewDay(e.target.value)}
+                    aria-label="Fecha del día que quieres agregar"
+                    className="bg-transparent text-sm outline-none text-foreground px-1"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={addDay}
+                    disabled={!newDay || full}
+                    className="font-subtitle"
+                  >
+                    <CalendarPlus className="w-4 h-4 mr-1.5" /> Agregar día
+                  </Button>
+                </div>
                 {full && (
                   <span className="text-xs text-muted">
                     Llegaste al máximo de {LIMITS.decisions} registros por medición.

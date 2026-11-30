@@ -1,7 +1,10 @@
 // Estilos y textos compartidos de las pantallas del Mapa de dependencia.
 
+// El texto de ejemplo usa el gris de la app (`--foreground-muted`, el de
+// `.text-muted`). `placeholder:text-muted/60` no sirve: ahí Tailwind toma
+// `--muted`, que es un color de fondo, y en tema claro el ejemplo no se ve.
 export const FIELD_CLASS =
-  "w-full p-2.5 rounded-xl glass text-sm text-foreground placeholder:text-muted/60 outline-none focus:border-accent";
+  "w-full p-2.5 rounded-xl glass text-sm text-foreground placeholder:text-[color:var(--foreground-muted)] placeholder:opacity-60 outline-none focus:border-accent";
 
 // Un color por clasificación (chip de la bitácora y barras de la línea base).
 export const CATEGORY_STYLES = {

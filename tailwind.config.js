@@ -1,3 +1,5 @@
+const plugin = require("tailwindcss/plugin");
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
     darkMode: ["class"],
@@ -85,5 +87,15 @@ module.exports = {
   		}
   	}
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // Variantes por el ancho del CONTENEDOR y no de la ventana (con el menú
+    // lateral abierto, una ventana ancha deja poco espacio al contenido). El
+    // contenedor se marca con `[container-type:inline-size]`; `cq-lg` va
+    // después de `cq-md` para que gane cuando aplican las dos.
+    plugin(({ addVariant }) => {
+      addVariant("cq-md", "@container (min-width: 30rem)");
+      addVariant("cq-lg", "@container (min-width: 50rem)");
+    }),
+  ],
 }
