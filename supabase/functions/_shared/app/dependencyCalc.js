@@ -189,6 +189,16 @@ export function weekLabel(start) {
   return `${d1} al ${end}`;
 }
 
+// Texto de «Semana» de una medición cuando cambia su primer día. La app la
+// renombra sola mientras el nombre sea el que ella misma puso (o no haya
+// ninguno); un nombre escrito a mano se respeta. Así, indicar el primer día de
+// una medición ya analizada no cambia lo que leyó el asistente.
+export function weekTitle(measurement, start) {
+  const current = text(measurement?.title);
+  const automatic = !current || current === weekLabel(measurement?.week_start);
+  return automatic ? weekLabel(start) : current;
+}
+
 // ---------- entrada del análisis ----------
 
 const byDateThenPosition = (dateField) => (a, b) => {

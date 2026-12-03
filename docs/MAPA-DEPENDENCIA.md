@@ -37,7 +37,10 @@ capturar también los que ya pasaron; cualquier otro día (un sábado) se agrega
 con «Otro día». Una medición nueva propone el lunes de la semana en curso.
 Las mediciones creadas antes de esta columna no tienen primer día: la app lo
 pregunta en la Bitácora y en Decisiones, y propone el lunes de la semana de
-su primer registro.
+su primer registro. El nombre de la semana se actualiza solo mientras sea el
+que puso la app (`weekTitle`); uno escrito a mano se respeta, así que indicar
+el primer día de una medición ya analizada no deja su análisis como
+desactualizado.
 
 La «Línea base» muestra la tabla de decisiones desde que hay registros (no
 necesita análisis) y la distribución del tiempo solo con el análisis

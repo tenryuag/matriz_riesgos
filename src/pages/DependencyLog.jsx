@@ -27,6 +27,7 @@ import {
   toMinutes,
   todayIso,
   weekDays,
+  weekTitle,
 } from "@/config/dependencyCalc";
 
 // Bitácora de actividades (hoja «Bitácora» del método). Una fila por
@@ -333,8 +334,8 @@ export default function DependencyLog() {
   // Primer día de la semana para las mediciones que aún no lo tienen: se
   // propone el lunes de la semana del primer registro (o de esta semana).
   const firstDate = rows.map((r) => r.activity_date).filter(Boolean).sort()[0];
-  const saveWeek = async (fields) => {
-    await save(fields);
+  const saveWeek = async (date) => {
+    await save({ week_start: date, title: weekTitle(measurement, date) });
     setDay(null);
   };
 

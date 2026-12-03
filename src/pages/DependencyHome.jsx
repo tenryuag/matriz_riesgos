@@ -32,6 +32,7 @@ import {
   todayIso,
   weekDays,
   weekLabel,
+  weekTitle,
 } from "@/config/dependencyCalc";
 
 // Inicio del módulo Mapa de dependencia (VIA · Modo Director · Semana 1).
@@ -119,7 +120,7 @@ function MeasurementForm({ values, onChange, idPrefix }) {
             agregas ahí.
           </>
         ) : values.title ? (
-          `Semana registrada como «${values.title}». Elige su primer día para ver sus cinco días en la Bitácora.`
+          `Semana registrada como «${values.title}». Elige su primer día para ver sus cinco días en la Bitácora; el nombre se conserva.`
         ) : (
           "Elige el primer día y verás los cinco días de tu semana en la Bitácora y en «Decisiones que tomas»."
         )}
@@ -282,13 +283,14 @@ export default function DependencyHome() {
   };
 
   // Los datos de la medición se guardan al salir de cada campo; la semana, al
-  // elegir su primer día (y con ella el texto que la nombra).
+  // elegir su primer día (y con ella el texto que la nombra, salvo que sea un
+  // nombre escrito a mano).
   const handleDraft = (key, value, commit = false) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
     if (!commit) return;
     if (key === "week_start") {
       if (!plausibleDate(value) || (measurement?.week_start || "") === value) return;
-      const title = weekLabel(value);
+      const title = weekTitle(measurement, value);
       setDraft((prev) => ({ ...prev, title }));
       guard(() => save({ week_start: value, title }));
     } else if ((measurement?.[key] || "") !== value.trim()) {

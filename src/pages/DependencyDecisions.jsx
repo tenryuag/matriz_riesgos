@@ -25,6 +25,7 @@ import {
   toMinutes,
   todayIso,
   weekDays,
+  weekTitle,
 } from "@/config/dependencyCalc";
 
 // «Decisiones que tomas» (hoja del mismo nombre del método): decisiones,
@@ -499,7 +500,12 @@ export default function DependencyDecisions() {
               </ul>
             </details>
 
-            {!weekStart && <WeekStartPrompt suggested={mondayOf(firstDate || todayIso())} onSave={save} />}
+            {!weekStart && (
+              <WeekStartPrompt
+                suggested={mondayOf(firstDate || todayIso())}
+                onSave={(date) => save({ week_start: date, title: weekTitle(measurement, date) })}
+              />
+            )}
 
             {days.length === 0 ? (
               <Card className="glass">

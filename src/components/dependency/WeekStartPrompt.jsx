@@ -2,13 +2,13 @@ import { useState } from "react";
 import PropTypes from "prop-types";
 import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatDay, weekDays, weekLabel } from "@/config/dependencyCalc";
+import { formatDay, weekDays } from "@/config/dependencyCalc";
 
 // Para las mediciones que aún no dicen cuándo empieza su semana (las creadas
 // antes de que la app lo pidiera): se elige el primer día y la Bitácora y
 // «Decisiones que tomas» muestran desde entonces sus cinco días.
 //   suggested  fecha que se propone (el lunes de la semana más probable)
-//   onSave     recibe { week_start, title }
+//   onSave     recibe la fecha elegida (AAAA-MM-DD)
 export default function WeekStartPrompt({ suggested, onSave }) {
   const [date, setDate] = useState(suggested || "");
   const [saving, setSaving] = useState(false);
@@ -20,7 +20,7 @@ export default function WeekStartPrompt({ suggested, onSave }) {
     setSaving(true);
     setFailed(false);
     try {
-      await onSave({ week_start: date, title: weekLabel(date) });
+      await onSave(date);
     } catch (err) {
       console.error("No se pudo guardar la semana:", err);
       setFailed(true);

@@ -27,6 +27,7 @@ import {
   toMinutes,
   weekDays,
   weekLabel,
+  weekTitle,
 } from "../src/config/dependencyCalc.js";
 
 let fails = 0;
@@ -49,6 +50,16 @@ eq("semana que empieza a media semana: brinca sábado y domingo", weekDays("2026
 eq("si el primer día es sábado, ese día cuenta", weekDays("2026-12-05"), ["2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
 eq("sin primer día no hay semana", [weekDays(""), weekDays(null), weekDays("30/11/2026"), weekLabel(null)], [[], [], [], ""]);
 eq("nombre de la semana", [weekLabel("2026-11-09"), weekLabel("2026-11-30"), weekLabel("2025-12-29")], ["9 al 13 de noviembre de 2026", "30 de noviembre al 4 de diciembre de 2026", "29 de diciembre de 2025 al 2 de enero de 2026"]);
+eq(
+  "el nombre de la semana sigue al primer día solo si lo puso la app",
+  [
+    weekTitle({ title: null, week_start: null }, "2026-11-30"),
+    weekTitle({ title: "30 de noviembre al 4 de diciembre de 2026", week_start: "2026-11-30" }, "2026-12-07"),
+    weekTitle({ title: "30 noviembre al 4 diciembre", week_start: null }, "2026-11-30"),
+    weekTitle({ title: "Semana de cierre", week_start: "2026-11-30" }, "2026-12-07"),
+  ],
+  ["30 de noviembre al 4 de diciembre de 2026", "7 al 11 de diciembre de 2026", "30 noviembre al 4 diciembre", "Semana de cierre"],
+);
 eq("lunes de la semana de una fecha", [mondayOf("2026-12-03"), mondayOf("2026-12-06"), mondayOf("2026-12-07"), mondayOf("")], ["2026-11-30", "2026-11-30", "2026-12-07", null]);
 
 // ---------- línea base del ejemplo ----------
