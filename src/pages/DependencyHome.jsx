@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
-import { Waypoints, NotebookPen, MessagesSquare, ChevronRight, Plus, Trash2, CheckCircle2, Clock } from "lucide-react";
+import {
+  Waypoints,
+  NotebookPen,
+  MessagesSquare,
+  Sparkles,
+  BarChart3,
+  ChevronRight,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  Clock,
+} from "lucide-react";
 import { createPageUrl } from "@/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,13 +21,28 @@ import { useReadOnly } from "@/components/ReadOnlyContext";
 import DependencyHeader from "@/components/dependency/DependencyHeader";
 import { FIELD_CLASS, measurementLabel } from "@/components/dependency/styles";
 import { DepActivity, DepDecision, DepDiagnosis } from "@/api/dependency";
-import { LIMITS, buildInput, dailySummary, formatDuration, inputHash } from "@/config/dependencyCalc";
+import {
+  LIMITS,
+  buildInput,
+  dailySummary,
+  formatDay,
+  formatDuration,
+  inputHash,
+  mondayOf,
+  todayIso,
+  weekDays,
+  weekLabel,
+} from "@/config/dependencyCalc";
 
 // Inicio del módulo Mapa de dependencia (VIA · Modo Director · Semana 1).
 // Aquí se crea la medición (de quién es el registro y de qué semana) y se ve
-// el avance de sus tres pasos: bitácora, decisiones y mapa. Una empresa puede
+// el avance de sus tres pasos —bitácora, decisiones y análisis con IA— y de
+// sus dos resultados: línea base y mapa de dependencia. Una empresa puede
 // tener varias mediciones: el método compara la línea base al inicio y al
 // cierre del programa.
+//
+// La semana se indica con su primer día: de ahí salen los cinco días que
+// muestran la Bitácora y «Decisiones que tomas», y el texto de «Semana».
 
 // Orientación del método (hoja «Instrucciones» de la plantilla).
 const GUIDE = [
@@ -26,7 +52,7 @@ const GUIDE = [
   },
   {
     title: "Qué debes llenar",
-    text: "Durante cinco días laborables, completa únicamente la Bitácora y las Decisiones que tomas. La línea base y el mapa no se llenan: la app calcula las cifras y el asistente clasifica tus actividades y redacta el diagnóstico.",
+    text: "Durante cinco días laborables, completa únicamente la Bitácora y las Decisiones que tomas. La línea base y el mapa no se llenan: en el paso 3 la app calcula las cifras y el asistente clasifica tus actividades y redacta el diagnóstico.",
   },
   {
     title: "Qué incluir y qué no",
@@ -38,7 +64,11 @@ const GUIDE = [
   },
 ];
 
-const EMPTY_FORM = { person_name: "", job_title: "", title: "" };
+// Una medición nueva propone la semana en curso (su lunes).
+const emptyForm = () => ({ person_name: "", job_title: "", title: "", week_start: mondayOf(todayIso()) || "" });
+
+// Una fecha a medio teclear (año de uno a tres dígitos) todavía no es la semana.
+const plausibleDate = (iso) => /^20\d{2}-\d{2}-\d{2}$/.test(iso || "");
 
 function MeasurementForm({ values, onChange, idPrefix }) {
   const label = "block text-xs text-muted mb-1";
@@ -59,11 +89,41 @@ function MeasurementForm({ values, onChange, idPrefix }) {
       />
     </div>
   );
+  const days = plausibleDate(values.week_start) ? weekDays(values.week_start) : [];
   return (
-    <div className="grid gap-3 md:grid-cols-3">
-      {field("person_name", "Nombre", "De quién es el registro")}
-      {field("job_title", "Puesto", "Ej. Dirección general")}
-      {field("title", "Semana", "Ej. 17 al 21 de noviembre de 2026")}
+    <div className="space-y-2">
+      <div className="grid gap-3 md:grid-cols-3">
+        {field("person_name", "Nombre", "De quién es el registro")}
+        {field("job_title", "Puesto", "Ej. Dirección general")}
+        <div>
+          <label htmlFor={`${idPrefix}-week_start`} className={label}>
+            Primer día de la semana de registro
+          </label>
+          <input
+            id={`${idPrefix}-week_start`}
+            type="date"
+            value={values.week_start || ""}
+            onChange={(e) => onChange("week_start", e.target.value, true)}
+            className={FIELD_CLASS}
+          />
+        </div>
+      </div>
+      <p className="text-xs text-muted" data-week-range>
+        {days.length > 0 ? (
+          <>
+            Semana:{" "}
+            <span className="text-foreground">
+              {formatDay(days[0], true)} al {formatDay(days[days.length - 1], true)}
+            </span>
+            . Son los cinco días que verás en la Bitácora y en «Decisiones que tomas»; si trabajas otro día, lo
+            agregas ahí.
+          </>
+        ) : values.title ? (
+          `Semana registrada como «${values.title}». Elige su primer día para ver sus cinco días en la Bitácora.`
+        ) : (
+          "Elige el primer día y verás los cinco días de tu semana en la Bitácora y en «Decisiones que tomas»."
+        )}
+      </p>
     </div>
   );
 }
@@ -73,7 +133,8 @@ MeasurementForm.propTypes = {
   idPrefix: PropTypes.string.isRequired,
 };
 
-function Step({ number, icon: Icon, title, detail, done, to }) {
+// Tarjeta de un paso (o de un resultado) con su avance.
+function Step({ kicker, icon: Icon, title, detail, done, to }) {
   return (
     <Link to={createPageUrl(to)} className="block group">
       <Card className="glass h-full transition-colors group-hover:border-accent/60">
@@ -82,7 +143,7 @@ function Step({ number, icon: Icon, title, detail, done, to }) {
             <Icon className="w-5 h-5 text-violet-500" />
           </div>
           <div className="min-w-0 flex-grow">
-            <p className="text-xs text-muted font-subtitle">Paso {number}</p>
+            <p className="text-xs text-muted font-subtitle">{kicker}</p>
             <h3 className="font-subtitle">{title}</h3>
             <p className={`text-sm mt-1 flex items-start gap-1.5 ${done ? "text-green-600 dark:text-green-500" : "text-muted"}`}>
               {done ? <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <Clock className="w-4 h-4 mt-0.5 flex-shrink-0" />}
@@ -96,7 +157,7 @@ function Step({ number, icon: Icon, title, detail, done, to }) {
   );
 }
 Step.propTypes = {
-  number: PropTypes.number.isRequired,
+  kicker: PropTypes.string.isRequired,
   icon: PropTypes.elementType.isRequired,
   title: PropTypes.string.isRequired,
   detail: PropTypes.string.isRequired,
@@ -108,9 +169,9 @@ export default function DependencyHome() {
   const { list, measurement, loading, error, select, create, save, remove } = useMeasurement();
   const readOnly = useReadOnly();
   const measurementId = measurement?.id || null;
-  const [draft, setDraft] = useState(EMPTY_FORM);
+  const [draft, setDraft] = useState(emptyForm);
   const [creating, setCreating] = useState(false);
-  const [newForm, setNewForm] = useState(EMPTY_FORM);
+  const [newForm, setNewForm] = useState(emptyForm);
   const [working, setWorking] = useState(false);
   const [actionError, setActionError] = useState("");
   const [progress, setProgress] = useState(null); // { id, input, diagnosis, hash }
@@ -120,6 +181,7 @@ export default function DependencyHome() {
       person_name: measurement?.person_name || "",
       job_title: measurement?.job_title || "",
       title: measurement?.title || "",
+      week_start: measurement?.week_start || "",
     });
     // Solo al cambiar de medición: mientras se escribe manda el estado local.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -157,21 +219,23 @@ export default function DependencyHome() {
     const logMinutes = input.bitacora.reduce((s, a) => s + (a.minutos ?? 0), 0);
     const decMinutes = input.decisiones.reduce((s, d) => s + (d.minutos ?? 0), 0);
     const stale = !!diagnosis && !!hash && diagnosis.input_hash !== hash;
-    let mapDetail = "Cuando termines de registrar, analiza tu semana.";
-    let mapDone = false;
-    if (diagnosis?.status === "listo" && !stale) {
-      mapDone = true;
+    const finished = diagnosis?.status === "listo";
+    const current = finished && !stale;
+    let analysisDetail = "Cuando termines de registrar, el asistente clasifica tus actividades y redacta tus conclusiones.";
+    if (current) {
       const when = diagnosis.generated_at ? new Date(diagnosis.generated_at) : null;
-      mapDetail = when
+      analysisDetail = when
         ? `Listo: generado el ${when.toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric" })}.`
         : "Listo.";
-    } else if (diagnosis?.status === "listo") {
-      mapDetail = "Tus registros cambiaron después del diagnóstico: vuelve a analizar.";
+    } else if (finished) {
+      analysisDetail = "Tus registros cambiaron después del análisis: repítelo.";
     } else if (diagnosis?.status === "preguntas" && !stale) {
-      mapDetail = "Faltan tus respuestas a las preguntas de validación.";
+      analysisDetail = "El asistente tiene preguntas para ti: respóndelas para terminar.";
     } else if (diagnosis?.status === "clasificado" && !stale) {
-      mapDetail = "El análisis quedó a medias: continúalo.";
+      analysisDetail = "El análisis quedó a medias: continúalo.";
     }
+    const pendingResult = "Se llena al terminar el paso 3.";
+    const outdated = "Muestra el análisis anterior: tus registros cambiaron.";
     return {
       log: {
         done: days >= LIMITS.workDays,
@@ -187,7 +251,21 @@ export default function DependencyHome() {
             ? "Aún sin registros."
             : `${input.decisiones.length} ${input.decisiones.length === 1 ? "registro" : "registros"} · ${formatDuration(decMinutes)}`,
       },
-      map: { done: mapDone, detail: mapDetail },
+      analysis: { done: current, detail: analysisDetail },
+      baseline: {
+        done: current,
+        detail: current
+          ? "Distribución de tu tiempo y decisiones por tipo de intervención."
+          : finished
+            ? outdated
+            : input.decisiones.length > 0
+              ? "Ya puedes ver tus decisiones por tipo; el resto se llena al terminar el paso 3."
+              : pendingResult,
+      },
+      map: {
+        done: current,
+        detail: current ? "Los seis apartados de tu diagnóstico." : finished ? outdated : pendingResult,
+      },
     };
   }, [progress, measurementId]);
 
@@ -203,17 +281,27 @@ export default function DependencyHome() {
     setWorking(false);
   };
 
-  // Los datos de la medición se guardan al salir de cada campo.
+  // Los datos de la medición se guardan al salir de cada campo; la semana, al
+  // elegir su primer día (y con ella el texto que la nombra).
   const handleDraft = (key, value, commit = false) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
-    if (commit && (measurement?.[key] || "") !== value.trim()) guard(() => save({ [key]: value.trim() }));
+    if (!commit) return;
+    if (key === "week_start") {
+      if (!plausibleDate(value) || (measurement?.week_start || "") === value) return;
+      const title = weekLabel(value);
+      setDraft((prev) => ({ ...prev, title }));
+      guard(() => save({ week_start: value, title }));
+    } else if ((measurement?.[key] || "") !== value.trim()) {
+      guard(() => save({ [key]: value.trim() }));
+    }
   };
 
   const handleCreate = () =>
     guard(async () => {
-      await create(newForm);
+      const week = plausibleDate(newForm.week_start) ? newForm.week_start : "";
+      await create({ ...newForm, week_start: week, title: weekLabel(week) });
       setCreating(false);
-      setNewForm(EMPTY_FORM);
+      setNewForm(emptyForm());
     });
 
   const handleRemove = () => {
@@ -224,7 +312,7 @@ export default function DependencyHome() {
 
   const startNew = () => {
     // Lo normal es una segunda medición de la misma persona.
-    setNewForm({ person_name: measurement?.person_name || "", job_title: measurement?.job_title || "", title: "" });
+    setNewForm({ ...emptyForm(), person_name: measurement?.person_name || "", job_title: measurement?.job_title || "" });
     setCreating(true);
   };
 
@@ -274,7 +362,7 @@ export default function DependencyHome() {
                   <p className="text-sm text-muted">
                     {readOnly
                       ? "Aún no hay mediciones. Quien tenga permiso de edición puede crear la primera."
-                      : "Indica de quién es el registro y de qué semana. Después podrás capturar tu bitácora desde la computadora o el celular."}
+                      : "Indica de quién es el registro y qué día empieza su semana. Después podrás capturar tu bitácora desde la computadora o el celular."}
                   </p>
                 </div>
                 <MeasurementForm
@@ -344,32 +432,57 @@ export default function DependencyHome() {
             </Card>
           )}
 
-          <div className="grid gap-4 md:grid-cols-3">
-            <Step
-              number={1}
-              icon={NotebookPen}
-              title="Bitácora"
-              to="DependencyLog"
-              done={steps?.log.done}
-              detail={steps?.log.detail || "Tus actividades de cinco días laborables."}
-            />
-            <Step
-              number={2}
-              icon={MessagesSquare}
-              title="Decisiones que tomas"
-              to="DependencyDecisions"
-              done={steps?.decisions.done}
-              detail={steps?.decisions.detail || "Lo que otras personas llevaron a tu atención."}
-            />
-            <Step
-              number={3}
-              icon={Waypoints}
-              title="Mapa de dependencia"
-              to="DependencyMap"
-              done={steps?.map.done}
-              detail={steps?.map.detail || "Línea base y diagnóstico."}
-            />
-          </div>
+          <section className="space-y-3" aria-label="Pasos">
+            <h2 className="text-xs uppercase tracking-[0.12em] font-subtitle text-muted">Tres pasos</h2>
+            <div className="grid gap-4 md:grid-cols-3">
+              <Step
+                kicker="Paso 1"
+                icon={NotebookPen}
+                title="Bitácora"
+                to="DependencyLog"
+                done={steps?.log.done}
+                detail={steps?.log.detail || "Tus actividades de cinco días laborables."}
+              />
+              <Step
+                kicker="Paso 2"
+                icon={MessagesSquare}
+                title="Decisiones que tomas"
+                to="DependencyDecisions"
+                done={steps?.decisions.done}
+                detail={steps?.decisions.detail || "Lo que otras personas llevaron a tu atención."}
+              />
+              <Step
+                kicker="Paso 3"
+                icon={Sparkles}
+                title="Análisis con IA"
+                to="DependencyAnalysis"
+                done={steps?.analysis.done}
+                detail={steps?.analysis.detail || "El asistente clasifica tus actividades y redacta tus conclusiones."}
+              />
+            </div>
+          </section>
+
+          <section className="space-y-3" aria-label="Resultados">
+            <h2 className="text-xs uppercase tracking-[0.12em] font-subtitle text-muted">Resultados</h2>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Step
+                kicker="Resultado"
+                icon={BarChart3}
+                title="Línea base"
+                to="DependencyBaseline"
+                done={steps?.baseline.done}
+                detail={steps?.baseline.detail || "Distribución de tu tiempo y decisiones por tipo de intervención."}
+              />
+              <Step
+                kicker="Resultado"
+                icon={Waypoints}
+                title="Mapa de dependencia"
+                to="DependencyMap"
+                done={steps?.map.done}
+                detail={steps?.map.detail || "Los seis apartados de tu diagnóstico."}
+              />
+            </div>
+          </section>
 
           {guide}
         </>

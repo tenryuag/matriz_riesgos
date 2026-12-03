@@ -22,8 +22,11 @@ import {
   inputHash,
   precheck,
   quantityIssues,
+  mondayOf,
   timeDistribution,
   toMinutes,
+  weekDays,
+  weekLabel,
 } from "../src/config/dependencyCalc.js";
 
 let fails = 0;
@@ -39,6 +42,14 @@ eq("toMinutes números", [toMinutes("45"), toMinutes(30.4), toMinutes("12,5"), t
 eq("formatDuration (formato [h] h mm min)", [formatDuration(415), formatDuration(25), formatDuration(360), formatDuration(0), formatDuration(4005)], ["6 h 55 min", "0 h 25 min", "6 h 00 min", "0 h 00 min", "66 h 45 min"]);
 eq("formatPct (formato 0.0%)", [formatPct(2225 / 4005), formatPct(810 / 4005), formatPct(0), formatPct(1)], ["55.6%", "20.2%", "0.0%", "100.0%"]);
 eq("formatDay", [formatDay("2026-11-17"), formatDay("2026-11-17", true), formatDay(null)], ["mar 17 nov", "martes 17 de noviembre", "Sin fecha"]);
+
+// ---------- semana de registro ----------
+eq("semana que empieza en lunes: lunes a viernes", weekDays("2026-11-30"), ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
+eq("semana que empieza a media semana: brinca sábado y domingo", weekDays("2026-12-02"), ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08"]);
+eq("si el primer día es sábado, ese día cuenta", weekDays("2026-12-05"), ["2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
+eq("sin primer día no hay semana", [weekDays(""), weekDays(null), weekDays("30/11/2026"), weekLabel(null)], [[], [], [], ""]);
+eq("nombre de la semana", [weekLabel("2026-11-09"), weekLabel("2026-11-30"), weekLabel("2025-12-29")], ["9 al 13 de noviembre de 2026", "30 de noviembre al 4 de diciembre de 2026", "29 de diciembre de 2025 al 2 de enero de 2026"]);
+eq("lunes de la semana de una fecha", [mondayOf("2026-12-03"), mondayOf("2026-12-06"), mondayOf("2026-12-07"), mondayOf("")], ["2026-11-30", "2026-11-30", "2026-12-07", null]);
 
 // ---------- línea base del ejemplo ----------
 // 66 actividades en 4 fechas, 4005 min: Operación 2225, Dirección 810,

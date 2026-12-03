@@ -5,7 +5,8 @@ import { activityHasContent, decisionHasContent, toMinutes } from "@/config/depe
 // ============================================================
 // Mapa de dependencia (módulo `dependency`): acceso a datos.
 // ------------------------------------------------------------
-// Tablas dep_measurements (una medición = una semana de una persona),
+// Tablas dep_measurements (una medición = una semana de una persona; su
+// `week_start` es el primer día de esa semana y `title` el texto que la nombra),
 // dep_activities (bitácora), dep_decisions (decisiones que tomas) y
 // dep_diagnoses (resultado del análisis; solo lectura, lo escribe la función
 // `ia`). La base decide qué se ve: la empresa propia o, en modo mentor, la
@@ -13,7 +14,7 @@ import { activityHasContent, decisionHasContent, toMinutes } from "@/config/depe
 // aquí no se filtra por empresa ni por usuario.
 // ============================================================
 
-const MEASUREMENT_FIELDS = ["title", "person_name", "job_title", "notes", "simultaneous"];
+const MEASUREMENT_FIELDS = ["title", "person_name", "job_title", "week_start", "notes", "simultaneous"];
 
 const textOrNull = (v) => {
   const s = (v === null || v === undefined ? "" : String(v)).trim();
@@ -37,6 +38,7 @@ export const DepMeasurement = {
       title: textOrNull(fields.title),
       person_name: textOrNull(fields.person_name),
       job_title: textOrNull(fields.job_title),
+      week_start: fields.week_start || null,
     };
     const { data, error } = await supabase.from("dep_measurements").insert([row]).select();
     if (error) handleQueryError(error);
@@ -47,7 +49,9 @@ export const DepMeasurement = {
     const row = { updated_at: new Date().toISOString() };
     MEASUREMENT_FIELDS.forEach((k) => {
       if (fields[k] === undefined) return;
-      row[k] = k === "simultaneous" ? !!fields[k] : textOrNull(fields[k]);
+      if (k === "simultaneous") row[k] = !!fields[k];
+      else if (k === "week_start") row[k] = fields[k] || null; // fecha AAAA-MM-DD
+      else row[k] = textOrNull(fields[k]);
     });
     const { error } = await supabase.from("dep_measurements").update(row).eq("id", id);
     if (error) handleQueryError(error);

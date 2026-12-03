@@ -35,7 +35,7 @@ import { action as sugerirIniciativa } from './actions/iniciativa.ts'
 import { action as resumenEjecutivo } from './actions/resumen.ts'
 import { action as mapaDependencia, MAPA_MODEL } from './actions/mapa.ts'
 
-export const VERSION = '1.2.2'
+export const VERSION = '1.2.3'
 
 const ACTIONS: Record<string, Action> = {
   interpretar_informe: interpretarInforme,

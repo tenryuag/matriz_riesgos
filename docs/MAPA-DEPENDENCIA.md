@@ -12,17 +12,36 @@ Fuentes del método (en `docs/`, sin versionar): `Prompt Cliente.docx`
 
 ## Del Excel a la app
 
-| Hoja del Excel | En la app |
-|---|---|
-| Instrucciones | Inicio del módulo (`DependencyHome`) y las ayudas de cada pantalla |
-| Bitácora | `DependencyLog`: captura por día, desde computadora o celular |
-| Decisiones que tomas | `DependencyDecisions`, con las mismas dos listas. Tabla agrupada por día: la fecha es el encabezado de cada grupo (con su subtotal), no una columna; un registro se pasa a otro día con el botón del calendario de su fila. El formato depende del ancho disponible: tabla, dos renglones por registro o campos apilados en el teléfono |
-| Clasificación IA | La asigna el asistente: con el botón «Clasificar con IA» de la Bitácora o al analizar la semana desde el Mapa |
-| Línea base | La calcula la app (`src/config/dependencyCalc.js`) con las fórmulas del Excel |
-| Mapa de dependencia | Seis apartados que redacta el asistente (`DependencyMap`) |
+El menú del módulo son tres pasos y dos resultados, en el orden del método:
+
+| Menú | Hoja del Excel | En la app |
+|---|---|---|
+| Inicio | Instrucciones | `DependencyHome`: datos de la medición, avance de los pasos y las ayudas del método |
+| 1. Bitácora | Bitácora | `DependencyLog`: captura por día, desde computadora o celular. La columna «Clasificación IA» solo se muestra: la llena el paso 3 |
+| 2. Decisiones que tomas | Decisiones que tomas | `DependencyDecisions`, con las mismas dos listas. Tabla agrupada por día: la fecha es el encabezado de cada grupo (con su subtotal), no una columna; un registro se pasa a otro día con el botón del calendario de su fila. El formato depende del ancho disponible: tabla, dos renglones por registro o campos apilados en el teléfono |
+| 3. Análisis con IA | (adjuntar el Excel a ChatGPT con el prompt) | `DependencyAnalysis`: el asistente clasifica las actividades, hace sus preguntas de validación y redacta las conclusiones |
+| Línea base | Línea base | `DependencyBaseline`: las dos tablas de la hoja. Las cifras las calcula la app (`src/config/dependencyCalc.js`) con las fórmulas del Excel; la interpretación de cada clasificación la redacta el asistente |
+| Mapa de dependencia | Mapa de dependencia | `DependencyMap`: los seis apartados que redacta el asistente. Al imprimir o guardar en PDF sale el documento completo (Línea base y Mapa) |
 
 Una empresa puede tener varias **mediciones** (una semana de una persona
 cada una): el método compara la línea base al inicio y al cierre del programa.
+
+### La semana de registro
+
+La medición guarda el **primer día** de su semana (`week_start`). De ahí
+salen los cinco días laborables —ese día y los siguientes de lunes a viernes
+(`weekDays`)— y el texto de «Semana» (`title`, p. ej. «30 de noviembre al 4
+de diciembre de 2026», `weekLabel`). La Bitácora y «Decisiones que tomas»
+muestran esos cinco días desde el inicio, tengan o no registros, para poder
+capturar también los que ya pasaron; cualquier otro día (un sábado) se agrega
+con «Otro día». Una medición nueva propone el lunes de la semana en curso.
+Las mediciones creadas antes de esta columna no tienen primer día: la app lo
+pregunta en la Bitácora y en Decisiones, y propone el lunes de la semana de
+su primer registro.
+
+La «Línea base» muestra la tabla de decisiones desde que hay registros (no
+necesita análisis) y la distribución del tiempo solo con el análisis
+terminado: mientras hay preguntas pendientes la clasificación es provisional.
 
 ## Datos
 
@@ -30,7 +49,7 @@ cada una): el método compara la línea base al inicio y al cierre del programa.
 
 | Tabla | Contenido |
 |---|---|
-| `dep_measurements` | La medición: semana (`title`), nombre, puesto, aclaraciones y si hubo actividades simultáneas |
+| `dep_measurements` | La medición: primer día de la semana (`week_start`) y su nombre (`title`), nombre, puesto, aclaraciones y si hubo actividades simultáneas |
 | `dep_activities` | Bitácora: fecha, actividad (`description`), propósito, minutos |
 | `dep_decisions` | Decisiones: fecha, quién solicita, situación (`description`), tipo de intervención, motivo, minutos |
 | `dep_diagnoses` | El diagnóstico vigente de la medición. Solo lectura para la app: lo escribe la función `ia` |
@@ -64,26 +83,23 @@ Body: `{ measurement_id, respuestas?: string[], reiniciar?: boolean,
 solo_clasificar?: boolean }`. Cada petición hace como mucho **una** llamada a
 Claude y deja el avance en `dep_diagnoses.status`; la app repite la llamada
 mientras la respuesta sea `clasificado`.
+`solo_clasificar` (hacer solo el paso 1) era el botón «Clasificar con IA» de
+la Bitácora, que se quitó: la app ya no lo manda y se conserva para las
+pantallas abiertas con una versión anterior.
 
-El análisis se puede pedir de dos maneras, y las dos comparten el mismo
-diagnóstico:
-
-- **Desde el Mapa** («Analizar mi semana»): revisa los registros, deja agregar
-  aclaraciones y recorre todos los pasos.
-- **Desde la Bitácora** («Clasificar con IA», `solo_clasificar: true`): hace
-  solo el paso 1 y llena la columna «Clasificación IA». Nunca redacta: las
-  preguntas y el mapa siguen en la pantalla del Mapa, que retoma desde ahí sin
-  volver a clasificar. Si los registros cambian después, la Bitácora lo avisa
-  y ofrece volver a clasificar (misma huella `input_hash` que usa el Mapa).
-  Para agregar aclaraciones después de clasificar, el Mapa ofrece «Agregar
-  aclaraciones y volver a clasificar».
+El análisis se pide en la pantalla «3. Análisis con IA» («Analizar mi
+semana»): revisa los registros, deja agregar aclaraciones y recorre todos los
+pasos. Las demás pantallas solo leen el resultado y, si los registros
+cambiaron después, avisan y mandan de vuelta al paso 3.
 
 1. **Clasificar.** Clasifica cada actividad (Dirección, Gestión, Supervisión,
    Operación) y propone de cero a tres preguntas de validación.
    → `preguntas` si hay preguntas; si no, `clasificado`.
 2. **Preguntas.** El empresario las ve juntas, una sola vez; contesta o deja en
    blanco. Lo que no conteste queda como dato a validar. (El método las hace
-   una por turno en conversación; la app no tiene chat.)
+   una por turno en conversación; la app no tiene chat.) Al terminar hay
+   **una sola acción**, «Enviar respuestas»: con ella el asistente redacta.
+   Lo escrito y aún no enviado se recuerda en la pestaña del navegador.
 3. **Redactar.** Con la clasificación, la línea base ya calculada y las
    respuestas, escribe las cuatro interpretaciones y los seis apartados.
    → `listo`.
@@ -98,6 +114,17 @@ Dos vueltas extra posibles, siempre con una llamada cada una:
   interpretaciones; cantidades o porcentajes en «Decisiones e intervenciones»;
   porcentajes que no son de la línea base (ni suma de sus categorías). Si
   persiste, se entrega y queda anotado en `result.avisos`.
+
+**Lo ya preguntado no se repite.** Cuando se clasifica de nuevo (cambiaron
+los registros, se pidió «Volver a analizar» o cambió el prompt), la función
+le pasa al asistente lo que ya se preguntó en esa medición como
+`respuestas_anteriores`: cada pregunta con su respuesta, o con `null` si el
+empresario prefirió no contestarla. El asistente las usa y no las vuelve a
+hacer. Se guardan con el diagnóstico (`meta.previas`, hasta nueve, la más
+reciente primero) y la pantalla las muestra antes de repetir el análisis. Las
+preguntas que nunca se enviaron no cuentan: esas sí se vuelven a hacer. Si
+las respuestas escritas llegan junto con una petición que obliga a clasificar
+de nuevo, viajan con ella.
 
 El diagnóstico guarda una foto: `input_hash` (huella de los registros),
 `classification`, `questions` y `result` (`linea_base`, `interpretaciones`,
@@ -124,7 +151,8 @@ ya existen.
 ### Adaptación del prompt 2.1
 
 El prompt vive en `supabase/functions/ia/actions/mapa.ts` (`PROMPT_VERSION`,
-hoy `2.1-app.1`; súbelo al cambiar el texto).
+hoy `2.1-app.2`; súbelo al cambiar el texto). La `app.2` agrega las
+`respuestas_anteriores`; el texto del método no cambió.
 
 - **Se conserva:** definiciones y reglas de distinción de las cuatro
   categorías, lectura de las decisiones, las cinco dimensiones, causas y
@@ -154,7 +182,7 @@ npm run ia:check             # tipos y esquemas de la función ia
 
 Después de estrenar empresas (`docs/BD-LOCAL.md`), o junto con ello:
 
-1. Desplegar la función `ia` (1.2.2 o posterior: la 1.2.0 no tiene el botón de la Bitácora y hasta la 1.2.1 el mapa corre en Opus 5.5, al doble de precio). Sirve antes y después.
+1. Desplegar la función `ia` (1.2.3 o posterior: hasta la 1.2.1 el mapa corre en Opus 5.5, al doble de precio, y hasta la 1.2.2 repite las preguntas ya respondidas al volver a analizar). Sirve antes y después.
 2. Correr `supabase-mapa-dependencia.sql` (después de los tres SQL de empresas).
 3. Publicar el código de la app.
 4. Asignar el módulo a las empresas que lo usarán (Administración → Empresas).
@@ -163,7 +191,9 @@ El rollback de empresas no toca estas tablas: siguen protegidas por empresa.
 
 ## Pendiente
 
-- Probar con la llave real de Anthropic y ajustar el prompt con casos reales.
+- Observaciones del 3-dic-2026 que esperan material de quien cuida el método:
+  el prompt actualizado y el archivo con el formato final de la «Línea base».
+- Ajustar el prompt con casos reales.
 - Descargar el Excel con el formato del método e importar Excels ya llenados.
 - Comparación entre dos mediciones (inicio y cierre del programa).
 - Herramientas del conector MCP para este módulo.

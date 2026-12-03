@@ -40,8 +40,8 @@ BEGIN
   INSERT INTO public.company_modules (company_id, module_key) VALUES (cid, 'dependency') ON CONFLICT DO NOTHING;
   DELETE FROM public.dep_measurements WHERE company_id = cid AND title = k_title;
 
-  INSERT INTO public.dep_measurements (company_id, owner_id, created_by_id, title, person_name, job_title)
-  VALUES (cid, uid, uid, k_title, 'Laura Méndez (ejemplo)', 'Directora general')
+  INSERT INTO public.dep_measurements (company_id, owner_id, created_by_id, title, person_name, job_title, week_start)
+  VALUES (cid, uid, uid, k_title, 'Laura Méndez (ejemplo)', 'Directora general', '2026-11-09')
   RETURNING id INTO m;
 
   INSERT INTO public.dep_activities (measurement_id, activity_date, description, purpose, minutes, position)

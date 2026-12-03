@@ -21,13 +21,20 @@
 //     interpretaciones o en el apartado 2, porcentajes que no son de la Línea
 //     base), se pide UNA corrección.
 //
+// Las respuestas del empresario no se pierden: cuando se clasifica de nuevo
+// (cambiaron los registros, se pidió repetir el análisis o cambió el prompt),
+// lo que ya se le preguntó en esa medición viaja al asistente como
+// `respuestas_anteriores` —con su respuesta, o sin ella si prefirió no
+// contestar—, para que no vuelva a preguntar lo mismo.
+//
 // El prompt es la versión 2.1 del método adaptada a la app: las reglas de
 // clasificación, análisis y redacción se conservan; lo relativo a abrir,
 // llenar y conservar el Excel no aplica. Body:
 //   { measurement_id, respuestas?: string[], reiniciar?: boolean,
 //     solo_clasificar?: boolean }
-// `solo_clasificar` es el botón «Clasificar con IA» de la Bitácora: hace el
-// paso 1 si falta y nunca pasa a redactar (eso se pide desde el Mapa).
+// `solo_clasificar` hace el paso 1 si falta y nunca pasa a redactar. La app
+// ya no lo usa (el análisis completo es el paso 3 del módulo); se conserva
+// para las pantallas abiertas con una versión anterior.
 // ============================================================
 import { askJson } from '../claude.ts'
 import { type Action, type Db, IaError, type Usage } from '../types.ts'
@@ -53,7 +60,7 @@ import {
 } from '../../_shared/app/dependencyCalc.js'
 
 // Versión del método + revisión de esta adaptación. Súbela al cambiar el prompt.
-export const PROMPT_VERSION = `${METHOD_VERSION}-app.1`
+export const PROMPT_VERSION = `${METHOD_VERSION}-app.2`
 
 // Modelo del mapa: Sonnet 5.5, la mitad del precio por token de Opus 5.5 (el
 // modelo general del asistente). Clasificar una semana y redactar el
@@ -164,6 +171,7 @@ PRINCIPIO CENTRAL: el resultado es un diagnóstico ejecutivo de dirección empre
 - \`bitacora\`: una fila por actividad o bloque de trabajo: \`n\` (número de fila), \`fecha\`, \`actividad\`, \`proposito\` (propósito o resultado buscado) y \`minutos\` (null = no registró el tiempo).
 - \`decisiones\`: \`n\`, \`fecha\`, \`solicita\` (área o persona que acudió a él), \`situacion\`, \`tipo\` (la intervención que realizó), \`motivo\` (por qué llegó a él, según el propio empresario; null = no lo indicó) y \`minutos\`.
 - \`observaciones_de_captura\`: lo que la app detectó al revisar los registros (días registrados, tiempos vacíos, fechas que no coinciden…).
+- \`respuestas_anteriores\` (solo si las hay): preguntas de validación que ya se le hicieron al empresario en un análisis anterior de esta misma medición, con su \`respuesta\` (null = prefirió no responderla). Lo que respondió es información que él confirmó: úsalo para clasificar y para redactar. No vuelvas a preguntar nada de eso, ni con otras palabras: lo que dejó sin responder se queda como dato a validar. Si un registro cambió desde entonces y una respuesta ya no corresponde, da prioridad a los registros actuales.
 - En el paso «redactar», además: \`categoria\` en cada fila de la bitácora, \`linea_base\` y \`preguntas_de_validacion\` con la respuesta del empresario (null = prefirió no responder).
 
 # Clasificación de la Bitácora
@@ -221,7 +229,7 @@ Además:
 - Pregunta únicamente por información cuya respuesta pueda cambiar materialmente el diagnóstico: una ambigüedad que cambie la clasificación de actividades con peso en la semana, una causa no documentada de un patrón relevante, o si hubo actividades simultáneas cuando un día suma más horas de las posibles y no lo aclaró.
 - Como máximo tres preguntas. Si ningún dato es indispensable, no preguntes: cero preguntas es una respuesta válida y frecuente.
 - El empresario las verá todas juntas, una sola vez, y puede dejar alguna sin responder: no habrá oportunidad de repreguntar. Cada pregunta debe entenderse por sí sola y partir de una situación concreta de su empresa, tal como él la registró.
-- Revisa primero los registros y las aclaraciones. No preguntes algo que ya esté registrado.
+- Revisa primero los registros, las aclaraciones y las \`respuestas_anteriores\`. No preguntes algo que ya esté registrado o que ya se le haya preguntado.
 - Si el dato no es esencial, no preguntes: quedará como dato a validar.
 - No preguntes qué actividades debería delegar, qué puestos debería crear o quién debería asumirlas. Eso no corresponde a esta semana.
 - En \`contexto\`, explica en una oración a qué registro te refieres y por qué te ayuda saberlo. Háblale de «tú».
@@ -279,15 +287,20 @@ El diagnóstico debe lograr que el empresario comprenda qué está haciendo real
 type Input = ReturnType<typeof buildInput>
 type Check = { code: string; level: string; text: string }
 type Question = { pregunta: string; contexto: string; respuesta: string | null }
+type Previa = { pregunta: string; respuesta: string | null }
+
+// Preguntas de análisis anteriores que se conservan por medición.
+const MAX_PREVIAS = 9
 
 // Filas que el asistente puede clasificar: las que describen algo.
 const clasificables = (input: Input) => (input.bitacora as Db[]).filter((a: Db) => a.actividad || a.proposito)
 
-function registros(input: Input, checks: Check[], classification?: Record<string, string>) {
+function registros(input: Input, checks: Check[], previas: Previa[], classification?: Record<string, string>) {
   return {
     persona: { puesto: input.persona.puesto || null, semana: input.persona.semana || null },
     aclaraciones: input.aclaraciones || null,
     actividades_simultaneas: input.simultaneas,
+    ...(previas.length ? { respuestas_anteriores: previas } : {}),
     observaciones_de_captura: checks.filter((c) => c.level === 'aviso').map((c) => c.text),
     bitacora: clasificables(input).map((a: Db) => ({
       n: a.n,
@@ -309,16 +322,19 @@ function registros(input: Input, checks: Check[], classification?: Record<string
   }
 }
 
-function clasificarMessage(input: Input, checks: Check[]): string {
+function clasificarMessage(input: Input, checks: Check[], previas: Previa[]): string {
   return [
     'PASO: clasificar',
     '',
     'Registros de la semana (JSON generado por la app):',
-    JSON.stringify(registros(input, checks)),
+    JSON.stringify(registros(input, checks, previas)),
     '',
     'Qué devolver:',
     '- `clasificacion`: un elemento por CADA fila de `bitacora`, con su mismo `n` y su `categoria` (direccion, gestion, supervision u operacion). No omitas filas ni agregues otras.',
     `- \`preguntas\`: de cero a ${LIMITS.questions} preguntas de validación, solo las indispensables. Lista vacía si no hace falta ninguna.`,
+    ...(previas.length
+      ? ['- Lo que viene en `respuestas_anteriores` ya se le preguntó al empresario: no lo preguntes otra vez, ni con otras palabras.']
+      : []),
   ].join('\n')
 }
 
@@ -371,11 +387,12 @@ function redactarMessage(
   classification: Record<string, string>,
   baseline: Db,
   questions: Question[],
+  previas: Previa[],
   allowReclass: boolean,
   correccion: string[]
 ): string {
   const data = {
-    ...registros(input, checks, classification),
+    ...registros(input, checks, previas, classification),
     linea_base: lineaBaseTexto(baseline, input),
     preguntas_de_validacion: questions.map((q) => ({ pregunta: q.pregunta, respuesta: q.respuesta || null })),
   }
@@ -458,6 +475,34 @@ export function reviewTexts(data: Redaccion, baseline: Db): string[] {
 
 const withUsage = (err: IaError, usage: Usage) => Object.assign(err, { usage })
 
+// Lo que ya se le preguntó al empresario en esta medición, de lo más reciente
+// a lo más antiguo: las preguntas del diagnóstico que se va a sustituir y las
+// que ese diagnóstico ya traía de análisis anteriores. Cada una con su
+// respuesta, o con null si prefirió no contestarla.
+//   incoming  respuestas que llegan en esta misma petición (escritas en la
+//             pantalla, aún sin guardar)
+// Las preguntas que nunca se enviaron (ni contestadas ni saltadas) no
+// cuentan: esas sí se pueden volver a hacer.
+export function previousAnswers(diag: Db | null, incoming: unknown): Previa[] {
+  if (!diag) return []
+  const out: Previa[] = []
+  const add = (pregunta: unknown, respuesta: unknown) => {
+    const p = clean(pregunta).slice(0, 600)
+    const r = clean(respuesta).slice(0, LIMITS.answerLength) || null
+    if (p && out.length < MAX_PREVIAS && !out.some((x) => x.pregunta === p)) out.push({ pregunta: p, respuesta: r })
+  }
+  const sent = Array.isArray(incoming) ? incoming : null
+  const submitted = !!sent || diag.status !== 'preguntas'
+  const asked = (Array.isArray(diag.questions) ? diag.questions : []) as Question[]
+  asked.forEach((q, i) => {
+    const answer = clean(sent?.[i]) || clean(q?.respuesta)
+    if (answer || submitted) add(q?.pregunta, answer)
+  })
+  const older = (Array.isArray(diag.meta?.previas) ? diag.meta.previas : []) as Previa[]
+  older.forEach((q) => add(q?.pregunta, q?.respuesta))
+  return out
+}
+
 // ---------- acción ----------
 
 export const action: Action = {
@@ -523,9 +568,10 @@ export const action: Action = {
     const fresh = restart || !diag || diag.input_hash !== hash || diag.prompt_version !== PROMPT_VERSION
     if (fresh) {
       const rows = clasificables(input)
+      const previas = previousAnswers(diag, ctx.body.respuestas)
       const { data, usage } = await askJson<Clasificacion>({
         system: SYSTEM,
-        content: clasificarMessage(input, checks),
+        content: clasificarMessage(input, checks, previas),
         schema: SCHEMA_CLASIFICAR,
         maxTokens: 16000,
         model: MAPA_MODEL,
@@ -550,7 +596,7 @@ export const action: Action = {
         classification,
         questions,
         result: null,
-        meta: {},
+        meta: previas.length ? { previas } : {},
         prompt_version: PROMPT_VERSION,
         model: usage.model,
         cost_usd: usage.cost_usd,
@@ -585,13 +631,14 @@ export const action: Action = {
     const classification = { ...(diag.classification || {}) } as Record<string, string>
     const rows = clasificables(input)
     const meta = { ...(diag.meta || {}) } as Record<string, unknown>
+    const previas = (Array.isArray(meta.previas) ? meta.previas : []) as Previa[]
     const baseline = buildBaseline(input, classification) as Db
     const allowReclass = questions.some((q) => q.respuesta) && meta.reclasificado !== true
     const correccion = Array.isArray(meta.correccion) ? (meta.correccion as string[]) : []
 
     const { data, usage } = await askJson<Redaccion>({
       system: SYSTEM,
-      content: redactarMessage(input, checks, classification, baseline, questions, allowReclass, correccion),
+      content: redactarMessage(input, checks, classification, baseline, questions, previas, allowReclass, correccion),
       schema: SCHEMA_REDACTAR,
       maxTokens: 16000,
       model: MAPA_MODEL,
@@ -640,7 +687,11 @@ export const action: Action = {
       status: 'listo',
       classification,
       result: { linea_base: baseline, interpretaciones, mapa, avisos: issues },
-      meta: { reclasificado: meta.reclasificado === true, reintento: meta.reintento === true },
+      meta: {
+        reclasificado: meta.reclasificado === true,
+        reintento: meta.reintento === true,
+        ...(previas.length ? { previas } : {}),
+      },
       model: usage.model,
       cost_usd: cost,
       generated_by: ctx.user.id,

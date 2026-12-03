@@ -133,6 +133,62 @@ export function formatDay(iso, long = false) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+// ---------- semana de registro ----------
+// La medición guarda el primer día de la semana (`week_start`). De ahí salen
+// los cinco días que la Bitácora y «Decisiones que tomas» muestran desde el
+// inicio, y el texto de «Semana» del documento.
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const toUtc = (iso) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+};
+const fromUtc = (date) => `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+
+// Fecha local de hoy como AAAA-MM-DD (sin pasar por UTC).
+export function todayIso(now = new Date()) {
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+// Lunes de la semana a la que pertenece una fecha (el domingo cuenta para la
+// semana que termina, no para la siguiente).
+export function mondayOf(iso) {
+  const d = isoDate(iso);
+  if (!d) return null;
+  const date = toUtc(d);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return fromUtc(date);
+}
+
+// Los cinco días laborables de la semana registrada: el primer día (el que
+// eligió el empresario, sea cual sea) y los siguientes de lunes a viernes.
+// Quien trabaja en sábado o domingo agrega ese día aparte.
+export function weekDays(start) {
+  const first = isoDate(start);
+  if (!first) return [];
+  const out = [first];
+  const date = toUtc(first);
+  while (out.length < LIMITS.workDays) {
+    date.setUTCDate(date.getUTCDate() + 1);
+    const weekday = date.getUTCDay();
+    if (weekday !== 0 && weekday !== 6) out.push(fromUtc(date));
+  }
+  return out;
+}
+
+// «30 de noviembre al 4 de diciembre de 2026»: el texto de «Semana» que
+// llevan el encabezado del documento y la lista de mediciones.
+export function weekLabel(start) {
+  const days = weekDays(start);
+  if (days.length === 0) return "";
+  const [y1, m1, d1] = days[0].split("-").map(Number);
+  const [y2, m2, d2] = days[days.length - 1].split("-").map(Number);
+  const end = `${d2} de ${MONTHS[m2 - 1]} de ${y2}`;
+  if (y1 !== y2) return `${d1} de ${MONTHS[m1 - 1]} de ${y1} al ${end}`;
+  if (m1 !== m2) return `${d1} de ${MONTHS[m1 - 1]} al ${end}`;
+  return `${d1} al ${end}`;
+}
+
 // ---------- entrada del análisis ----------
 
 const byDateThenPosition = (dateField) => (a, b) => {

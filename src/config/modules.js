@@ -77,6 +77,10 @@ export const MODULES = [
       { pageKey: "DependencyHome", nameKey: "navDependencyHome", icon: Waypoints },
       { pageKey: "DependencyLog", nameKey: "navDependencyLog", icon: NotebookPen },
       { pageKey: "DependencyDecisions", nameKey: "navDependencyDecisions", icon: MessagesSquare },
+      // Tres pasos (capturar, capturar, analizar) y dos resultados, como las
+      // hojas del método: Línea base y Mapa de dependencia.
+      { pageKey: "DependencyAnalysis", nameKey: "navDependencyAnalysis", icon: Sparkles },
+      { pageKey: "DependencyBaseline", nameKey: "navDependencyBaseline", icon: BarChart3 },
       { pageKey: "DependencyMap", nameKey: "navDependencyMap", icon: Waypoints },
     ],
   },

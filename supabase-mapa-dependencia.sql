@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS public.dep_measurements (
 );
 CREATE INDEX IF NOT EXISTS dep_measurements_company_idx ON public.dep_measurements (company_id, created_at);
 
+-- Primer día de la semana registrada. Con él la app muestra desde el inicio
+-- los cinco días laborables en la Bitácora y en «Decisiones que tomas», y arma
+-- el texto de «Semana» (`title`). Vacío en las mediciones creadas antes de
+-- esta columna: la app pide la fecha la primera vez.
+ALTER TABLE public.dep_measurements ADD COLUMN IF NOT EXISTS week_start date;
+
 -- Bitácora. `minutes` vacío NO es cero: es un dato que falta.
 CREATE TABLE IF NOT EXISTS public.dep_activities (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),

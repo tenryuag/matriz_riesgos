@@ -1,30 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
-import {
-  NotebookPen,
-  Plus,
-  Trash2,
-  CalendarPlus,
-  ArrowRight,
-  Info,
-  Sparkles,
-  AlertTriangle,
-  CheckCircle2,
-} from "lucide-react";
+import { NotebookPen, Plus, Trash2, CalendarPlus, ArrowRight, Info, AlertTriangle } from "lucide-react";
 import { createPageUrl } from "@/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAutosave } from "@/hooks/useAutosave";
 import { useMeasurement } from "@/hooks/useMeasurement";
+import { useReadOnly } from "@/components/ReadOnlyContext";
 import SaveStatusBar from "@/components/SaveStatusBar";
 import DependencyHeader from "@/components/dependency/DependencyHeader";
 import AutoTextarea from "@/components/dependency/AutoTextarea";
 import CategoryChip from "@/components/dependency/CategoryChip";
 import FieldBox, { FIELD_INNER_CLASS } from "@/components/dependency/FieldBox";
+import WeekStartPrompt from "@/components/dependency/WeekStartPrompt";
 import { measurementLabel } from "@/components/dependency/styles";
 import { DepActivity, DepDecision, DepDiagnosis, newRowId } from "@/api/dependency";
-import { callIa, IaError } from "@/api/ia";
 import {
   LIMITS,
   activityHasContent,
@@ -32,24 +23,22 @@ import {
   formatDay,
   formatDuration,
   inputHash,
+  mondayOf,
   toMinutes,
+  todayIso,
+  weekDays,
 } from "@/config/dependencyCalc";
 
 // Bitácora de actividades (hoja «Bitácora» del método). Una fila por
 // actividad o bloque de trabajo: qué hiciste, con qué propósito y cuántos
 // minutos. Se captura día por día y se guarda sola; las filas en blanco no se
-// guardan. La columna «Clasificación IA» no se captura: la llena el
-// asistente, ya sea con el botón «Clasificar con IA» de esta pantalla (el
-// primer paso del análisis, sin redactar el mapa) o al analizar la semana en
-// la pantalla «Mapa de dependencia».
+// guardan. Los cinco días de la semana registrada (los que salen del primer
+// día que indica la medición) están a la vista desde el inicio, para poder
+// capturar también los que ya pasaron; cualquier otro día se agrega aparte.
+// La columna «Clasificación IA» no se captura: la llena el asistente en el
+// paso 3 («Análisis con IA») y aquí solo se muestra.
 
 const NO_DATE = "sin-fecha";
-
-// Fecha local de hoy como AAAA-MM-DD (sin pasar por UTC).
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 const toState = (a) => ({
   id: a.id,
@@ -168,128 +157,26 @@ ActivityRow.propTypes = {
   onEnter: PropTypes.func.isRequired,
 };
 
-// Franja «Clasificación con IA»: pide la clasificación de la semana (el paso 1
-// del análisis) y dice si la que se ve corresponde a los registros actuales.
-//   state  'none' (nunca se ha clasificado) | 'current' | 'stale'
-function ClassificationBand({ state, status, questions, busy, error, tooFew, onClassify }) {
-  const mapLink = (label) => (
-    <Link to={createPageUrl("DependencyMap")} className="w-full sm:w-auto">
-      <Button variant="outline" className="glass hover:border-accent font-subtitle w-full sm:w-auto">
-        {label} <ArrowRight className="w-4 h-4 ml-2" />
-      </Button>
-    </Link>
-  );
-  const classifyButton = (label) => (
-    <Button data-edit onClick={onClassify} disabled={tooFew} className="font-subtitle w-full sm:w-auto">
-      <Sparkles className="w-4 h-4 mr-2" /> {label}
-    </Button>
-  );
-
-  let icon = <Sparkles className="w-4 h-4 mt-0.5 text-accent flex-shrink-0" />;
-  let title = "Clasificación con IA";
-  let detail = tooFew
-    ? `Registra al menos ${LIMITS.minActivities} actividades con su tiempo para que el asistente pueda clasificarlas.`
-    : "Cuando termines de registrar, el asistente asigna a cada actividad Dirección, Gestión, Supervisión u Operación. Es el primer paso del análisis.";
-  let action = classifyButton("Clasificar con IA");
-
-  if (busy) {
-    icon = (
-      <div className="w-4 h-4 mt-0.5 border-2 border-accent/30 border-t-accent rounded-full animate-spin flex-shrink-0" />
-    );
-    title = "Clasificando tus actividades…";
-    detail = "Puede tardar alrededor de un minuto. No cierres esta pantalla.";
-    action = null;
-  } else if (state === "stale") {
-    icon = <AlertTriangle className="w-4 h-4 mt-0.5 text-amber-500 flex-shrink-0" />;
-    title = "Tus registros cambiaron después de la última clasificación";
-    detail = "La columna «Clasificación IA» muestra la anterior.";
-    action = classifyButton("Volver a clasificar");
-  } else if (state === "current") {
-    icon = <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-600 dark:text-green-500 flex-shrink-0" />;
-    title = "Actividades clasificadas por el asistente";
-    if (status === "preguntas") {
-      detail =
-        questions === 1
-          ? "El asistente tiene una pregunta para ti antes de redactar el mapa."
-          : `El asistente tiene ${questions} preguntas para ti antes de redactar el mapa.`;
-      action = mapLink("Responder en el Mapa");
-    } else if (status === "listo") {
-      detail = "Es la clasificación con la que se generó tu mapa de dependencia.";
-      action = mapLink("Ver el Mapa");
-    } else {
-      detail = "El siguiente paso es generar tu mapa de dependencia.";
-      action = mapLink("Ir al Mapa");
-    }
-  }
-
-  return (
-    <div className="glass rounded-2xl px-4 py-3 space-y-3 print:hidden">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="flex items-start gap-2.5 flex-grow basis-64 text-sm" role={busy ? "status" : undefined}>
-          {icon}
-          <div>
-            <p className="font-subtitle">{title}</p>
-            <p className="text-xs text-muted">{detail}</p>
-          </div>
-        </div>
-        {action}
-      </div>
-      {error && !busy && (
-        <div
-          className={`p-3 rounded-xl text-sm ${
-            error.code === "no_configurado"
-              ? "bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400"
-              : "bg-red-500/10 border border-red-500/20 text-red-500"
-          }`}
-        >
-          {error.message}
-        </div>
-      )}
-    </div>
-  );
-}
-
-ClassificationBand.propTypes = {
-  state: PropTypes.oneOf(["none", "current", "stale"]).isRequired,
-  status: PropTypes.string,
-  questions: PropTypes.number,
-  busy: PropTypes.bool,
-  error: PropTypes.object,
-  tooFew: PropTypes.bool,
-  onClassify: PropTypes.func.isRequired,
-};
-
 export default function DependencyLog() {
-  const { list, measurement, loading: loadingMeasurement, error: measurementError, select } = useMeasurement();
+  const { list, measurement, loading: loadingMeasurement, error: measurementError, select, save } = useMeasurement();
+  const readOnly = useReadOnly();
   const measurementId = measurement?.id || null;
+  const weekStart = measurement?.week_start || null;
   const [rows, setRows] = useState([]);
   const [loadedId, setLoadedId] = useState(null);
   const [diagnosis, setDiagnosis] = useState(null);
   const [decisions, setDecisions] = useState(null); // para la huella de los registros; null si no cargaron
   const [hash, setHash] = useState(null);
-  const [classifyingId, setClassifyingId] = useState(null);
-  const [iaError, setIaError] = useState(null);
   const [extraDays, setExtraDays] = useState([]); // días agregados que aún no tienen filas guardadas
   const [day, setDay] = useState(null);
-  const [newDay, setNewDay] = useState(today());
+  const [newDay, setNewDay] = useState(todayIso());
   const [error, setError] = useState("");
   const saved = useRef(new Map());
-  const mounted = useRef(true);
-  const currentId = useRef(measurementId);
-  currentId.current = measurementId;
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!measurementId) return undefined;
     let active = true;
     setError("");
-    setIaError(null);
     (async () => {
       try {
         const [acts, diag, decs] = await Promise.all([
@@ -304,8 +191,7 @@ export default function DependencyLog() {
         setExtraDays([]);
         setDiagnosis(diag);
         setDecisions(decs);
-        const dates = [...new Set(mapped.map((r) => r.activity_date || NO_DATE))].sort();
-        setDay(dates.includes(today()) ? today() : dates[dates.length - 1] || null);
+        setDay(null); // se elige abajo, ya con los días de la semana
         setLoadedId(measurementId);
       } catch (err) {
         if (!active) return;
@@ -326,12 +212,21 @@ export default function DependencyLog() {
     onSave: () => DepActivity.sync(measurementId, rows, saved.current),
   });
 
-  // Días con registros (más los recién agregados), en orden.
+  // Los cinco días de la semana registrada, más cualquier otro día con
+  // registros o recién agregado, en orden.
   const days = useMemo(() => {
-    const set = new Set(extraDays);
+    const set = new Set([...weekDays(weekStart), ...extraDays]);
     rows.forEach((r) => set.add(r.activity_date || NO_DATE));
     return [...set].sort((a, b) => (a === NO_DATE ? 1 : b === NO_DATE ? -1 : a < b ? -1 : 1));
-  }, [rows, extraDays]);
+  }, [rows, extraDays, weekStart]);
+
+  // Día que se abre: hoy si es uno de los días; si no, el último con
+  // registros; si aún no hay ninguno, el primero de la semana.
+  useEffect(() => {
+    if (!ready || (day && days.includes(day))) return;
+    const withRows = days.filter((d) => rows.some((r) => (r.activity_date || NO_DATE) === d && activityHasContent(r)));
+    setDay(days.includes(todayIso()) ? todayIso() : withRows[withRows.length - 1] || days[0] || null);
+  }, [ready, day, days, rows]);
 
   const byDay = useMemo(() => {
     const map = {};
@@ -344,15 +239,13 @@ export default function DependencyLog() {
   }, [rows]);
 
   const captured = rows.filter(activityHasContent);
-  // Las que cuentan para el análisis: con descripción y con tiempo (misma regla que el servidor).
-  const usable = captured.filter((r) => r.description.trim() && (toMinutes(r.minutes) ?? 0) > 0).length;
   const realDays = days.filter((d) => d !== NO_DATE && (byDay[d] || []).some(activityHasContent)).length;
   const full = captured.length >= LIMITS.activities;
   const dayRows = (day && byDay[day]) || [];
 
   const focusRow = (id) => setTimeout(() => document.getElementById(`act-${id}`)?.focus(), 0);
 
-  const addRow = (forDay = day) => {
+  const addRow = (forDay = day, focus = true) => {
     if (!forDay || full) return;
     const id = newRowId();
     setRows((prev) => [
@@ -366,8 +259,17 @@ export default function DependencyLog() {
         position: prev.reduce((m, r) => Math.max(m, r.position), -1) + 1,
       },
     ]);
-    focusRow(id);
+    if (focus) focusRow(id);
   };
+
+  // Un día sin registros se abre con un renglón en blanco, listo para
+  // escribir (los renglones en blanco no se guardan).
+  useEffect(() => {
+    if (!ready || readOnly || !day) return;
+    if (!rows.some((r) => (r.activity_date || NO_DATE) === day)) addRow(day, false);
+    // Solo al abrir un día: si se quita su último renglón, no se repone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, readOnly, day]);
 
   const addDay = () => {
     if (!newDay) return;
@@ -426,37 +328,14 @@ export default function DependencyLog() {
   }, [input]);
 
   const classification = diagnosis?.classification || null;
-  const classifying = !!measurementId && classifyingId === measurementId;
   const stale = !!diagnosis && !!hash && diagnosis.input_hash !== hash;
 
-  // Pide solo la clasificación (paso 1 del análisis). Las preguntas de
-  // validación y la redacción del mapa siguen en la pantalla del Mapa.
-  const classify = async () => {
-    const id = measurementId;
-    if (!id || classifyingId) return;
-    if (
-      diagnosis?.status === "listo" &&
-      !window.confirm(
-        "Ya hay un mapa generado con los registros anteriores. Al volver a clasificar se descarta y habrá que generarlo de nuevo. ¿Continuar?",
-      )
-    ) {
-      return;
-    }
-    setClassifyingId(id);
-    setIaError(null);
-    try {
-      await flush();
-      await callIa("mapa_dependencia", { measurement_id: id, solo_clasificar: true });
-      const next = await DepDiagnosis.get(id);
-      if (mounted.current && currentId.current === id) setDiagnosis(next);
-    } catch (err) {
-      console.error("mapa_dependencia (clasificar):", err);
-      if (mounted.current && currentId.current === id) {
-        setIaError(err instanceof IaError ? err : new IaError("desconocido"));
-      }
-    } finally {
-      if (mounted.current) setClassifyingId(null);
-    }
+  // Primer día de la semana para las mediciones que aún no lo tienen: se
+  // propone el lunes de la semana del primer registro (o de esta semana).
+  const firstDate = rows.map((r) => r.activity_date).filter(Boolean).sort()[0];
+  const saveWeek = async (fields) => {
+    await save(fields);
+    setDay(null);
   };
 
   const loading = loadingMeasurement || (!!measurementId && !ready && !error);
@@ -514,6 +393,11 @@ export default function DependencyLog() {
               </summary>
               <ul className="mt-3 space-y-2 text-muted leading-relaxed list-disc pl-5">
                 <li>
+                  <strong className="text-foreground">Elige el día en las pestañas.</strong> Están los cinco días de
+                  tu semana; puedes capturar cualquiera, también los que ya pasaron. Si trabajaste otro día,
+                  agrégalo con «Otro día».
+                </li>
+                <li>
                   <strong className="text-foreground">Registra durante el día.</strong> Haz una pausa cada hora,
                   aproximadamente, para anotar lo que hiciste. Si una actividad se interrumpe y la retomas después,
                   registra cada bloque por separado.
@@ -530,20 +414,28 @@ export default function DependencyLog() {
                 </li>
                 <li>
                   <strong className="text-foreground">No cambies tu forma de trabajar</strong> para que el registro
-                  se vea mejor, y no llenes la clasificación: la asigna el asistente.
+                  se vea mejor, y no llenes la clasificación: la asigna el asistente en el paso 3, cuando termines
+                  de registrar.
                 </li>
               </ul>
             </details>
 
-            <ClassificationBand
-              state={!showCategory ? "none" : stale ? "stale" : "current"}
-              status={diagnosis?.status}
-              questions={(diagnosis?.questions || []).length}
-              busy={classifying}
-              error={iaError}
-              tooFew={usable < LIMITS.minActivities}
-              onClassify={classify}
-            />
+            {showCategory && stale && (
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm print:hidden">
+                <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                <span className="flex-grow min-w-[14rem]">
+                  Tus registros cambiaron después del último análisis: la columna «Clasificación IA» muestra la
+                  anterior.
+                </span>
+                <Link to={createPageUrl("DependencyAnalysis")}>
+                  <Button variant="outline" size="sm" className="glass hover:border-accent font-subtitle">
+                    Repetir el análisis <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </Link>
+              </div>
+            )}
+
+            {!weekStart && <WeekStartPrompt suggested={mondayOf(firstDate || todayIso())} onSave={saveWeek} />}
 
             {/* Días */}
             <div className="flex flex-wrap items-stretch gap-2" data-view-control>
@@ -573,16 +465,17 @@ export default function DependencyLog() {
                   </button>
                 );
               })}
-              <div data-edit className="flex items-center gap-2 glass rounded-xl px-2 py-1.5">
+              <div data-edit className="flex items-center gap-2 glass rounded-xl pl-3 pr-2 py-1.5 text-sm">
+                <span className="text-muted whitespace-nowrap">Otro día:</span>
                 <input
                   type="date"
                   value={newDay}
                   onChange={(e) => setNewDay(e.target.value)}
-                  aria-label="Fecha del día que quieres agregar"
-                  className="bg-transparent text-sm outline-none text-foreground px-1"
+                  aria-label="Fecha de otro día que quieres agregar"
+                  className="bg-transparent text-sm outline-none text-foreground"
                 />
                 <Button variant="ghost" size="sm" onClick={addDay} disabled={!newDay} className="font-subtitle">
-                  <CalendarPlus className="w-4 h-4 mr-1.5" /> Agregar día
+                  <CalendarPlus className="w-4 h-4 mr-1.5" /> Agregar
                 </Button>
               </div>
             </div>
@@ -591,7 +484,7 @@ export default function DependencyLog() {
             {!day ? (
               <Card className="glass">
                 <CardContent className="p-6 text-sm text-muted">
-                  Elige la fecha de tu primer día de registro y presiona «Agregar día».
+                  Indica arriba qué día empieza tu semana de registro para ver sus cinco días.
                 </CardContent>
               </Card>
             ) : (
@@ -603,7 +496,9 @@ export default function DependencyLog() {
                     </h2>
                     <span className="text-xs text-muted">
                       {formatDuration(sumMinutes(dayRows.filter(activityHasContent)))} en{" "}
-                      {dayRows.filter(activityHasContent).length} actividades
+                      {dayRows.filter(activityHasContent).length === 1
+                        ? "1 actividad"
+                        : `${dayRows.filter(activityHasContent).length} actividades`}
                     </span>
                   </div>
 

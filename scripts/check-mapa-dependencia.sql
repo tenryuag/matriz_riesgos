@@ -49,7 +49,9 @@ BEGIN
   -- El empresario captura su semana
   PERFORM set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
   SET LOCAL ROLE authenticated;
-  INSERT INTO dep_measurements (title, person_name, job_title) VALUES ('QA semana', 'QA Persona', 'Dirección general') RETURNING id INTO m;
+  INSERT INTO dep_measurements (title, person_name, job_title, week_start)
+  VALUES ('QA semana', 'QA Persona', 'Dirección general', '2026-11-16') RETURNING id INTO m;
+  ASSERT (SELECT week_start FROM dep_measurements WHERE id = m) = DATE '2026-11-16', 'no se guardó el primer día de la semana';
   INSERT INTO dep_activities (measurement_id, activity_date, description, purpose, minutes, position)
   VALUES (m, '2026-11-16', 'QA revisar el programa de entregas', 'Recuperar el atraso', 45, 0) RETURNING id INTO act;
   INSERT INTO dep_activities (measurement_id, activity_date, description, minutes, position)

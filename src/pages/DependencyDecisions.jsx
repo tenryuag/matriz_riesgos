@@ -11,6 +11,7 @@ import SaveStatusBar from "@/components/SaveStatusBar";
 import DependencyHeader from "@/components/dependency/DependencyHeader";
 import AutoTextarea from "@/components/dependency/AutoTextarea";
 import FieldBox, { FIELD_INNER_CLASS } from "@/components/dependency/FieldBox";
+import WeekStartPrompt from "@/components/dependency/WeekStartPrompt";
 import { measurementLabel } from "@/components/dependency/styles";
 import { DepDecision, newRowId } from "@/api/dependency";
 import {
@@ -20,7 +21,10 @@ import {
   decisionHasContent,
   formatDay,
   formatDuration,
+  mondayOf,
   toMinutes,
+  todayIso,
+  weekDays,
 } from "@/config/dependencyCalc";
 
 // «Decisiones que tomas» (hoja del mismo nombre del método): decisiones,
@@ -31,7 +35,9 @@ import {
 //
 // Va como tabla agrupada por día: la fecha es el encabezado de cada grupo (no
 // una columna), para que la situación —el texto largo— tenga espacio y los
-// patrones (quién acude, por qué) se lean hacia abajo.
+// patrones (quién acude, por qué) se lean hacia abajo. Los cinco días de la
+// semana registrada están desde el inicio, aunque no tengan registros; otro
+// día se agrega aparte.
 //
 // El formato depende del ancho que tiene la tabla, no del de la ventana (con
 // el menú lateral, una laptop deja menos espacio que una tableta): variantes
@@ -53,12 +59,6 @@ const COLS =
   "cq-lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)_minmax(0,1.25fr)_minmax(0,1.35fr)_4.75rem_4.5rem]";
 
 const ICON_BUTTON = "p-2.5 rounded-xl text-muted transition-colors";
-
-// Fecha local de hoy como AAAA-MM-DD (sin pasar por UTC).
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 const toState = (d) => ({
   id: d.id,
@@ -287,11 +287,12 @@ DecisionRow.propTypes = {
 };
 
 export default function DependencyDecisions() {
-  const { list, measurement, loading: loadingMeasurement, error: measurementError, select } = useMeasurement();
+  const { list, measurement, loading: loadingMeasurement, error: measurementError, select, save } = useMeasurement();
   const measurementId = measurement?.id || null;
+  const weekStart = measurement?.week_start || null;
   const [rows, setRows] = useState([]);
   const [loadedId, setLoadedId] = useState(null);
-  const [newDay, setNewDay] = useState(today());
+  const [newDay, setNewDay] = useState(todayIso());
   const [error, setError] = useState("");
   const saved = useRef(new Map());
 
@@ -337,9 +338,13 @@ export default function DependencyDecisions() {
     return map;
   }, [rows]);
 
+  // Los cinco días de la semana registrada y cualquier otro con registros.
   const days = useMemo(
-    () => Object.keys(byDay).sort((a, b) => (a === NO_DATE ? 1 : b === NO_DATE ? -1 : a < b ? -1 : 1)),
-    [byDay],
+    () =>
+      [...new Set([...weekDays(weekStart), ...Object.keys(byDay)])].sort((a, b) =>
+        a === NO_DATE ? 1 : b === NO_DATE ? -1 : a < b ? -1 : 1,
+      ),
+    [byDay, weekStart],
   );
 
   const captured = rows.filter(decisionHasContent);
@@ -420,6 +425,8 @@ export default function DependencyDecisions() {
 
   const loading = loadingMeasurement || (!!measurementId && !ready && !error);
   const totalMinutes = sumMinutes(captured);
+  // Para proponer el primer día de la semana a las mediciones que aún no lo tienen.
+  const firstDate = rows.map((r) => r.decision_date).filter(Boolean).sort()[0];
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-24">
@@ -485,17 +492,20 @@ export default function DependencyDecisions() {
                 </li>
                 <li>Si no conoces un dato, déjalo en blanco en lugar de inventarlo.</li>
                 <li>
-                  Los registros van agrupados por día. Si uno quedó en el día equivocado, cámbialo con el botón del
-                  calendario de su fila.
+                  Los registros van agrupados por día y están los cinco días de tu semana: puedes capturar
+                  cualquiera, también los que ya pasaron. Si uno quedó en el día equivocado, cámbialo con el botón
+                  del calendario de su fila.
                 </li>
               </ul>
             </details>
 
+            {!weekStart && <WeekStartPrompt suggested={mondayOf(firstDate || todayIso())} onSave={save} />}
+
             {days.length === 0 ? (
               <Card className="glass">
                 <CardContent className="p-6 text-sm text-muted">
-                  Aún no hay registros. Elige la fecha y presiona «Agregar día»; después agrega un registro cada vez
-                  que alguien acuda a ti para que decidas, autorices o resuelvas algo.
+                  Aún no hay registros. Indica arriba qué día empieza tu semana de registro; después agrega un
+                  registro cada vez que alguien acuda a ti para que decidas, autorices o resuelvas algo.
                 </CardContent>
               </Card>
             ) : (
@@ -518,7 +528,7 @@ export default function DependencyDecisions() {
 
                     <div className="space-y-6 cq-lg:space-y-5">
                       {days.map((day) => {
-                        const dayRows = byDay[day];
+                        const dayRows = byDay[day] || [];
                         const filled = dayRows.filter(decisionHasContent);
                         const name = day === NO_DATE ? "Sin fecha" : formatDay(day, true);
                         return (
@@ -561,13 +571,14 @@ export default function DependencyDecisions() {
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
-                <div data-edit className="flex items-center gap-2 glass rounded-xl px-2 py-1.5">
+                <div data-edit className="flex items-center gap-2 glass rounded-xl pl-3 pr-2 py-1.5 text-sm">
+                  <span className="text-muted whitespace-nowrap">Otro día:</span>
                   <input
                     type="date"
                     value={newDay}
                     onChange={(e) => setNewDay(e.target.value)}
-                    aria-label="Fecha del día que quieres agregar"
-                    className="bg-transparent text-sm outline-none text-foreground px-1"
+                    aria-label="Fecha de otro día que quieres agregar"
+                    className="bg-transparent text-sm outline-none text-foreground"
                   />
                   <Button
                     variant="ghost"
@@ -576,7 +587,7 @@ export default function DependencyDecisions() {
                     disabled={!newDay || full}
                     className="font-subtitle"
                   >
-                    <CalendarPlus className="w-4 h-4 mr-1.5" /> Agregar día
+                    <CalendarPlus className="w-4 h-4 mr-1.5" /> Agregar
                   </Button>
                 </div>
                 {full && (
@@ -585,9 +596,9 @@ export default function DependencyDecisions() {
                   </span>
                 )}
               </div>
-              <Link to={createPageUrl("DependencyMap")}>
+              <Link to={createPageUrl("DependencyAnalysis")}>
                 <Button variant="outline" className="glass hover:border-accent font-subtitle">
-                  Mapa de dependencia <ArrowRight className="w-4 h-4 ml-2" />
+                  Análisis con IA <ArrowRight className="w-4 h-4 ml-2" />
                 </Button>
               </Link>
             </div>

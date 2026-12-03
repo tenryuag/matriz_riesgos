@@ -616,8 +616,10 @@ const translations = {
     navFinProjection: "Proyección",
     navFinHistory: "Histórico",
     navDependencyHome: "Inicio",
-    navDependencyLog: "Bitácora",
-    navDependencyDecisions: "Decisiones que tomas",
+    navDependencyLog: "1. Bitácora",
+    navDependencyDecisions: "2. Decisiones que tomas",
+    navDependencyAnalysis: "3. Análisis con IA",
+    navDependencyBaseline: "Línea base",
     navDependencyMap: "Mapa de dependencia",
 
     // Finance - Business Analysis
@@ -1546,8 +1548,10 @@ const translations = {
     navFinProjection: "Projection",
     navFinHistory: "History",
     navDependencyHome: "Home",
-    navDependencyLog: "Activity log",
-    navDependencyDecisions: "Decisions you make",
+    navDependencyLog: "1. Activity log",
+    navDependencyDecisions: "2. Decisions you make",
+    navDependencyAnalysis: "3. AI analysis",
+    navDependencyBaseline: "Baseline",
     navDependencyMap: "Dependency map",
 
     // Finance - Business Analysis

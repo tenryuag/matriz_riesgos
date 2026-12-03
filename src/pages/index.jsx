@@ -95,6 +95,8 @@ import FinAnalysisSeasonality from "./FinAnalysisSeasonality";
 import DependencyHome from "./DependencyHome";
 import DependencyLog from "./DependencyLog";
 import DependencyDecisions from "./DependencyDecisions";
+import DependencyAnalysis from "./DependencyAnalysis";
+import DependencyBaseline from "./DependencyBaseline";
 import DependencyMap from "./DependencyMap";
 
 import OAuthConsent from "./OAuthConsent";
@@ -213,6 +215,8 @@ const PAGES = {
     DependencyHome: DependencyHome,
     DependencyLog: DependencyLog,
     DependencyDecisions: DependencyDecisions,
+    DependencyAnalysis: DependencyAnalysis,
+    DependencyBaseline: DependencyBaseline,
     DependencyMap: DependencyMap,
 
     FinancialHistory: FinancialHistory,
@@ -547,6 +551,16 @@ function PagesContent() {
             <Route path="/DependencyDecisions" element={
                 <Layout currentPageName={currentPage}>
                     <DependencyDecisions />
+                </Layout>
+            } />
+            <Route path="/DependencyAnalysis" element={
+                <Layout currentPageName={currentPage}>
+                    <DependencyAnalysis />
+                </Layout>
+            } />
+            <Route path="/DependencyBaseline" element={
+                <Layout currentPageName={currentPage}>
+                    <DependencyBaseline />
                 </Layout>
             } />
             <Route path="/DependencyMap" element={
