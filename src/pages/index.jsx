@@ -40,6 +40,7 @@ import CustomerAnalysis from "./CustomerAnalysis";
 import MarketAnalysis from "./MarketAnalysis";
 
 import StrategicInitiatives from "./StrategicInitiatives";
+import StrategicIdentity from "./StrategicIdentity";
 
 import ScoreCard from "./ScoreCard";
 
@@ -185,6 +186,7 @@ const PAGES = {
     StrategicMapCalibrated: StrategicMapCalibrated,
 
     StrategicInitiatives: StrategicInitiatives,
+    StrategicIdentity: StrategicIdentity,
 
     ScoreCard: ScoreCard,
 
@@ -451,6 +453,11 @@ function PagesContent() {
             <Route path="/StrategicInitiatives" element={
                 <Layout currentPageName={currentPage}>
                     <StrategicInitiatives />
+                </Layout>
+            } />
+            <Route path="/StrategicIdentity" element={
+                <Layout currentPageName={currentPage}>
+                    <StrategicIdentity />
                 </Layout>
             } />
             <Route path="/ScoreCard" element={

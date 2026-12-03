@@ -28,6 +28,7 @@ import {
   Crosshair,
   Waves,
   Radar,
+  Gem,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { useStrategyInputs } from "@/hooks/useStrategyInputs";
@@ -45,6 +46,7 @@ import {
   riskCountIn,
 } from "@/config/strategicCalc";
 import RiskLevelChip from "@/components/strategy/RiskLevelChip";
+import { INITIATIVES_HASH } from "@/config/initiativesNav";
 import { QUESTIONS as CUSTOMER_QUESTIONS, SECTION as CUSTOMER_SECTION } from "./CustomerAnalysis";
 
 // ============================================================
@@ -60,6 +62,10 @@ const money = new Intl.NumberFormat("es-MX", {
   currency: "MXN",
   maximumFractionDigits: 0,
 });
+
+// Pestañas de «Iniciativas estratégicas» a las que llevan los enlaces del inicio.
+const PLAN_TAB = `#${INITIATIVES_HASH.plan}`;
+const RISK_TAB = `#${INITIATIVES_HASH.risk}`;
 
 // Recorrido compacto (navegación por fases).
 const PHASES = [
@@ -92,6 +98,7 @@ const PHASES = [
     n: 3,
     title: "Plan de acción",
     screens: [
+      { key: "StrategicIdentity", name: "Identidad de la empresa", icon: Gem },
       { key: "StrategicInitiatives", name: "Iniciativas estratégicas", icon: ClipboardList },
       { key: "ScoreCard", name: "Score Card ejecutivo", icon: Trophy },
     ],
@@ -224,7 +231,7 @@ export default function StrategicPlanning() {
     : d.dCount === 0 && d.customerAnswered === 0
       ? { key: "CustomerAnalysis", label: "Empezar" }
       : d.riskNoPlan > 0
-        ? { key: "StrategicInitiatives", label: "Planear riesgos" }
+        ? { key: "StrategicInitiatives", hash: RISK_TAB, label: "Planear riesgos" }
         : d.dCount === 0
           ? d.customerAnswered < CUSTOMER_QUESTIONS.length
             ? { key: "CustomerAnalysis", label: "Continuar" }
@@ -232,17 +239,17 @@ export default function StrategicPlanning() {
           : d.unrated > 0
             ? { key: "StrategicSummary", label: "Priorizar" }
             : d.altaNoPlan > 0
-              ? { key: "StrategicInitiatives", label: "Planear" }
+              ? { key: "StrategicInitiatives", hash: PLAN_TAB, label: "Planear" }
               : { key: "ScoreCard", label: "Ver Score Card" };
 
   const alerts = [];
   if (d) {
     // Riesgos primero
-    d.riskLines.forEach((l) => alerts.push({ label: l.label, href: l.href, hash: l.hash }));
+    d.riskLines.forEach((l) => alerts.push({ label: l.label, href: l.href, hash: l.hash || RISK_TAB }));
     if (d.overdue > 0)
       alerts.push({ label: `${d.overdue} iniciativa(s) con fecha de término vencida`, href: "StrategicInitiatives" });
     if (d.altaNoPlan > 0)
-      alerts.push({ label: `${d.altaNoPlan} objetivo(s) de prioridad alta sin plan de acción`, href: "StrategicInitiatives" });
+      alerts.push({ label: `${d.altaNoPlan} objetivo(s) de prioridad alta sin plan de acción`, href: "StrategicInitiatives", hash: PLAN_TAB });
     if (d.endingSoon > 0)
       alerts.push({ label: `${d.endingSoon} iniciativa(s) terminan en los próximos 30 días`, href: "ScoreCard" });
     if (d.unrated > 0)
@@ -283,7 +290,7 @@ export default function StrategicPlanning() {
               <Building className="w-4 h-4 text-accent" />
               <span className="font-subtitle text-sm">Tenryu Corp.</span>
             </div>
-            <Link to={createPageUrl(continueTarget.key)}>
+            <Link to={createPageUrl(continueTarget.key) + (continueTarget.hash || "")}>
               <button className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-accent text-accent-foreground hover:bg-accent/90 transition-colors font-subtitle text-sm">
                 {continueTarget.label}
                 <ArrowRight className="w-4 h-4" />
@@ -415,7 +422,7 @@ export default function StrategicPlanning() {
                     to={
                       item.kind === "risk"
                         ? createPageUrl("StrategicInitiatives") + "#risk-" + item.riskId
-                        : createPageUrl("StrategicInitiatives")
+                        : createPageUrl("StrategicInitiatives") + PLAN_TAB
                     }
                     className="flex flex-wrap items-center gap-3 p-3 glass rounded-xl text-sm hover:border-accent transition-all"
                   >

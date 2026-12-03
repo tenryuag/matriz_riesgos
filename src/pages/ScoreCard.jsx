@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
+import { INITIATIVES_HASH } from "@/config/initiativesNav";
 import {
   ArrowLeft,
   Trophy,
@@ -204,8 +205,8 @@ export default function ScoreCard() {
               ) : (
                 <p className="text-xs text-muted italic">
                   Sin definir.{" "}
-                  <Link to={createPageUrl("StrategicInitiatives")} className="text-accent hover:underline print:hidden">
-                    Defínela en Iniciativas →
+                  <Link to={createPageUrl("StrategicIdentity")} className="text-accent hover:underline print:hidden">
+                    Defínela en Identidad de la empresa →
                   </Link>
                 </p>
               )}
@@ -229,7 +230,10 @@ export default function ScoreCard() {
           <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs border border-amber-400/40 bg-amber-400/10 text-amber-700 dark:text-amber-400 print:hidden">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
             <span>{riskNoInitiative} riesgo(s) crítico(s) sin iniciativa</span>
-            <Link to={createPageUrl("StrategicInitiatives")} className="font-subtitle text-accent hover:underline">
+            <Link
+              to={createPageUrl("StrategicInitiatives") + "#" + INITIATIVES_HASH.risk}
+              className="font-subtitle text-accent hover:underline"
+            >
               Planear →
             </Link>
           </span>

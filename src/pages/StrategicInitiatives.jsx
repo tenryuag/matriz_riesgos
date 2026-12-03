@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import PropTypes from "prop-types";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { StrategicPlan, Initiative, PlanAnswer } from "@/api/entities";
+import { Initiative, PlanAnswer } from "@/api/entities";
 import { RISK_OBJECTIVES_SECTION } from "@/api/strategyInputs";
 import {
   ArrowLeft,
@@ -10,13 +11,13 @@ import {
   Plus,
   Trash2,
   Compass,
-  Target,
-  Gem,
   Download,
   ExternalLink,
   CheckCircle2,
   AlertTriangle,
   Sparkles,
+  ChevronDown,
+  ShieldAlert,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
@@ -50,16 +51,28 @@ import {
   objectivesById,
   templatesFor,
 } from "@/config/strategicCalc";
+import { INITIATIVES_HASH } from "@/config/initiativesNav";
 
 // ============================================================
 // Iniciativas estratégicas: la estrategia se convierte en plan de acción.
-// - Visión / Misión / Valores de la empresa (encabezado del plan).
-// - Por cada objetivo (estrategia de prioridad ALTA del mapa calibrado y,
-//   desde la Fase 2, cada riesgo crítico de la matriz), el usuario captura
-//   iniciativas con área, responsable, fechas, KPI, presupuesto y pasos del
-//   plan de trabajo. Los controles de un riesgo (o una plantilla por
-//   estrategia) se convierten en iniciativa con un clic, de forma
-//   idempotente por (plan_id, source_key).
+// Por cada objetivo de prioridad alta el usuario captura iniciativas con
+// área, responsable, fechas, KPI, presupuesto y pasos del plan de trabajo.
+//
+// Los objetivos vienen de dos fuentes y cada una tiene su pestaña:
+//   · «De tu planeación»       debilidades con prioridad ALTA del mapa calibrado.
+//   · «De gestión del riesgo»  riesgos Alto o Intolerable de la matriz. Sus
+//                              controles (o una plantilla por estrategia) se
+//                              convierten en iniciativa con un clic, de forma
+//                              idempotente por (plan_id, source_key).
+//
+// Para que la pantalla no crezca sin fin, todo va plegado: cada objetivo es
+// un renglón que se abre, y dentro cada iniciativa es otro renglón con su
+// resumen (responsable, fecha, presupuesto) que se abre para editarla.
+// Los enlaces de otras pantallas llegan con ancla (#risk-<id>,
+// #initiative-<id>, #riesgos, #planeacion): se abre la pestaña y el renglón.
+//
+// La visión, la misión y los valores se capturan en «Identidad de la
+// empresa» (StrategicIdentity); aquí solo encabezan el Excel.
 // ============================================================
 
 const emptyInitiative = (planId, strategyId, strategyLabel = null) => ({
@@ -102,15 +115,246 @@ const GRADE_CHIP = {
   Débil: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/40",
 };
 
-const scrollToId = (domId) =>
-  document.getElementById(domId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+// Pestaña que se dejó abierta (por pestaña del navegador).
+const TAB_STORAGE = "strategic-initiatives-tab";
+const readStoredTab = () => {
+  try {
+    return sessionStorage.getItem(TAB_STORAGE);
+  } catch {
+    return null;
+  }
+};
+const storeTab = (tab) => {
+  try {
+    sessionStorage.setItem(TAB_STORAGE, tab);
+  } catch {
+    /* sin sessionStorage se abre la pestaña por omisión */
+  }
+};
+
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+// «15 mar 2027» (la fecha es un día de calendario, sin zona horaria).
+const shortDate = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
+};
+const money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
+const countText = (n) => (n === 1 ? "1 iniciativa" : `${n} iniciativas`);
+
+// ---------- Renglón de una iniciativa ----------
+// Cerrado muestra el nombre y un resumen; abierto, el formulario completo.
+function InitiativeRow({ it, open, onToggle, onField, onRemove, warnings, warningText }) {
+  const title = (it.title || "").trim();
+  const budget = Number(it.budget);
+  const summary = [
+    (it.owner || "").trim(),
+    it.end_date ? `termina el ${shortDate(it.end_date)}` : "",
+    it.budget !== "" && Number.isFinite(budget) && budget > 0 ? money.format(budget) : "",
+  ].filter(Boolean);
+  const label = "text-xs text-muted block mb-1";
+
+  return (
+    <div
+      id={`initiative-${it.id}`}
+      data-initiative
+      className={`rounded-xl border transition-colors ${
+        open ? "glass border-accent/40" : "border-[var(--card-border)] hover:border-accent/50"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onToggle(it.id)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-3 px-3 py-2.5 text-left"
+      >
+        <ChevronDown className={`w-4 h-4 text-muted flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
+        <span className="min-w-0 flex-grow">
+          <span className={`block text-sm font-subtitle truncate ${title ? "" : "text-muted italic"}`}>
+            {title || "Iniciativa sin nombre"}
+          </span>
+          {!open && (
+            <span className="block text-xs text-muted truncate">
+              {summary.length > 0 ? summary.join(" · ") : "Sin responsable ni fecha de término"}
+            </span>
+          )}
+        </span>
+        {warnings.length > 0 && (
+          <span
+            className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 flex-shrink-0"
+            title={warnings.length === 1 ? "Un aviso" : `${warnings.length} avisos`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" /> {warnings.length}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="px-3 pb-3 space-y-3 [container-type:inline-size]">
+          <div>
+            <label htmlFor={`ini-title-${it.id}`} className={label}>
+              Nombre de la iniciativa
+            </label>
+            <input
+              id={`ini-title-${it.id}`}
+              type="text"
+              value={it.title}
+              onChange={(e) => onField(it.id, "title", e.target.value)}
+              placeholder="Ej. Capacitar al equipo"
+              className={`${FIELD_CLS} font-subtitle`}
+            />
+          </div>
+          <div>
+            <label htmlFor={`ini-result-${it.id}`} className={label}>
+              ¿Cómo sabremos que fue un éxito? (resultado esperado)
+            </label>
+            <input
+              id={`ini-result-${it.id}`}
+              type="text"
+              value={it.expected_result}
+              onChange={(e) => onField(it.id, "expected_result", e.target.value)}
+              placeholder="Ej. Evaluación de clientes mayor a 9.0"
+              className={FIELD_CLS}
+            />
+          </div>
+
+          {/* Dos columnas en ancho medio; tres (área, responsable e indicador arriba; fechas y presupuesto abajo) en ancho completo */}
+          <div className="grid grid-cols-1 cq-md:grid-cols-2 cq-lg:grid-cols-3 gap-3">
+            <div className="cq-lg:order-1">
+              <label className={label}>Área responsable</label>
+              <input type="text" value={it.area} onChange={(e) => onField(it.id, "area", e.target.value)} placeholder="Ej. Operaciones" className={FIELD_CLS} />
+            </div>
+            <div className="cq-lg:order-2">
+              <label className={label}>Responsable</label>
+              <input type="text" value={it.owner} onChange={(e) => onField(it.id, "owner", e.target.value)} placeholder="Ej. Jefe de operaciones" className={FIELD_CLS} />
+            </div>
+            <div className="cq-lg:order-4">
+              <label className={label}>Fecha de inicio</label>
+              <input type="date" value={it.start_date} onChange={(e) => onField(it.id, "start_date", e.target.value)} className={FIELD_CLS} />
+            </div>
+            <div className="cq-lg:order-5">
+              <label className={label}>Fecha de término</label>
+              <input type="date" value={it.end_date} onChange={(e) => onField(it.id, "end_date", e.target.value)} className={FIELD_CLS} />
+            </div>
+            <div className="cq-lg:order-6">
+              <label className={label}>Presupuesto (MXN)</label>
+              <input type="number" min="0" value={it.budget} onChange={(e) => onField(it.id, "budget", e.target.value)} placeholder="0" className={FIELD_CLS} />
+            </div>
+            <div className="cq-lg:order-3">
+              <label className={label}>Indicador de éxito (KPI)</label>
+              <input type="text" value={it.kpi} onChange={(e) => onField(it.id, "kpi", e.target.value)} placeholder="Ej. 100% del personal capacitado" className={FIELD_CLS} />
+            </div>
+          </div>
+
+          {warnings.length > 0 && (
+            <div className="space-y-1">
+              {warnings.map((w) => (
+                <p key={`${w.type}-${it.id}`} className="text-xs flex items-start gap-1.5 text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <span>{warningText(w)}</span>
+                </p>
+              ))}
+            </div>
+          )}
+
+          <div>
+            <label className={label}>Plan de trabajo (los pasos, uno por línea)</label>
+            <textarea
+              value={it.steps}
+              onChange={(e) => onField(it.id, "steps", e.target.value)}
+              rows={3}
+              placeholder={"1. Diseñar el plan\n2. Implementarlo\n3. Evaluar resultados"}
+              className={`${FIELD_CLS} resize-y`}
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <Button
+              data-edit
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onRemove(it)}
+              className="text-red-500 hover:text-red-500 hover:bg-red-500/10 font-subtitle"
+            >
+              <Trash2 className="w-4 h-4 mr-1.5" /> Quitar iniciativa
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+InitiativeRow.propTypes = {
+  it: PropTypes.object.isRequired,
+  open: PropTypes.bool,
+  onToggle: PropTypes.func.isRequired,
+  onField: PropTypes.func.isRequired,
+  onRemove: PropTypes.func.isRequired,
+  warnings: PropTypes.array.isRequired,
+  warningText: PropTypes.func.isRequired,
+};
+
+// ---------- Renglón de un objetivo ----------
+// Cerrado: el objetivo, sus etiquetas y cuántas iniciativas tiene. Abierto,
+// además, su contenido (iniciativas y lo que ayude a crearlas).
+function ObjectiveSection({ domId, open, onToggle, title, note, badges, count, pending, alerts = 0, tone = "", children }) {
+  return (
+    <section id={domId} data-objective className={`glass rounded-2xl ${tone}`}>
+      <div className="p-4 space-y-2">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="w-full flex items-start gap-3 text-left group">
+          <ChevronDown
+            className={`w-4 h-4 mt-0.5 text-muted group-hover:text-accent flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
+          />
+          <span className="min-w-0 flex-grow">
+            <span className={`block text-sm font-subtitle ${open ? "" : "line-clamp-2"}`}>{title}</span>
+            {note && <span className="block text-xs text-muted mt-0.5">{note}</span>}
+          </span>
+          <span className="flex items-center gap-2 flex-shrink-0 text-xs">
+            {alerts > 0 && (
+              <span
+                className="flex items-center gap-1 text-amber-600 dark:text-amber-400"
+                title={alerts === 1 ? "Un aviso" : `${alerts} avisos`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" /> {alerts}
+              </span>
+            )}
+            <span
+              className={`px-2.5 py-1 rounded-full border font-subtitle whitespace-nowrap ${
+                pending
+                  ? "border-amber-400/40 bg-amber-400/10 text-amber-700 dark:text-amber-400"
+                  : "border-[var(--card-border)] text-muted"
+              }`}
+            >
+              {count}
+            </span>
+          </span>
+        </button>
+        {badges && <div className="pl-7">{badges}</div>}
+      </div>
+      {open && <div className="px-4 pb-4 space-y-4">{children}</div>}
+    </section>
+  );
+}
+ObjectiveSection.propTypes = {
+  domId: PropTypes.string.isRequired,
+  open: PropTypes.bool,
+  onToggle: PropTypes.func.isRequired,
+  title: PropTypes.string.isRequired,
+  note: PropTypes.string,
+  badges: PropTypes.node,
+  count: PropTypes.string.isRequired,
+  pending: PropTypes.bool,
+  alerts: PropTypes.number,
+  tone: PropTypes.string,
+  children: PropTypes.node,
+};
 
 export default function StrategicInitiatives() {
   const { inputs, loading, error: loadError, risksEnabled, reload } = useStrategyInputs();
   const today = localISODate();
 
   const [planId, setPlanId] = useState(null);
-  const [vmv, setVmv] = useState({ vision: "", mission: "", core_values: "" });
+  const [identity, setIdentity] = useState({ vision: "", mission: "", core_values: "" }); // solo para el Excel
   const [initiatives, setInitiatives] = useState([]);
   const [objectives, setObjectives] = useState([]); // debilidades prioridad ALTA
   const [allLabels, setAllLabels] = useState({}); // id → label (para huérfanas)
@@ -118,7 +362,12 @@ export default function StrategicInitiatives() {
   const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState("");
   const [busyKey, setBusyKey] = useState(null);
-  const [scrollTo, setScrollTo] = useState(null);
+  const [tab, setTab] = useState("plan"); // 'plan' | 'risk'
+  const [openObjectives, setOpenObjectives] = useState(() => new Set());
+  const [openInitiatives, setOpenInitiatives] = useState(() => new Set());
+  const [reveal, setReveal] = useState(null); // { dom, focus? }: a dónde desplazarse tras pintar
+  const [arrived, setArrived] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   // Hidratación única: las recargas silenciosas del hook no pisan lo tecleado.
   useEffect(() => {
@@ -132,7 +381,7 @@ export default function StrategicInitiatives() {
       (w) => priorityFor(scoreFor(ratings, w.id)) === "Alta"
     );
     setPlanId(plan.id);
-    setVmv({
+    setIdentity({
       vision: plan.vision || "",
       mission: plan.mission || "",
       core_values: plan.core_values || "",
@@ -141,6 +390,7 @@ export default function StrategicInitiatives() {
     setAllLabels(labels);
     setInitiatives((inputs.initiatives || []).map(toFormRow));
     setAck({ ...(decisions?.objectives || {}) });
+    setHelpOpen((inputs.initiatives || []).length === 0); // la primera vez, la ayuda va abierta
     setHydrated(true);
   }, [inputs, hydrated]);
 
@@ -158,19 +408,107 @@ export default function StrategicInitiatives() {
     byInitiative[w.initiativeId].push(w);
   });
 
-  // Desplazamiento por hash (#risk-<id> / #initiative-<id>) al terminar de cargar.
-  useEffect(() => {
-    if (!hydrated) return;
-    const hash = window.location.hash;
-    if (hash) scrollToId(hash.slice(1));
-  }, [hydrated]);
+  // Iniciativas cuyo objetivo ya no es prioridad alta (no se ocultan): cada
+  // una se queda en la pestaña de donde vino.
+  const altaIds = new Set([
+    ...objectives.map((o) => o.id),
+    ...riskObjectives.map((o) => o.id),
+  ]);
+  const orphanGroups = { plan: {}, risk: {} };
+  initiatives
+    .filter((it) => !altaIds.has(it.strategy_id))
+    .forEach((it) => {
+      const group = orphanGroups[isRiskObjectiveId(it.strategy_id) ? "risk" : "plan"];
+      if (!group[it.strategy_id]) group[it.strategy_id] = [];
+      group[it.strategy_id].push(it);
+    });
+  const hasRiskOrphans = Object.keys(orphanGroups.risk).length > 0;
 
-  // Desplazamiento a la iniciativa recién creada (en el render siguiente).
+  // La pestaña de riesgos existe si la cuenta ve la matriz o si ya hay algo que mostrar ahí.
+  const showRiskTab = risksEnabled || riskObjectives.length > 0 || hasRiskOrphans;
+  const activeTab = showRiskTab ? tab : "plan";
+
+  const chooseTab = (next) => {
+    setTab(next);
+    storeTab(next);
+  };
+
+  const toggleIn = (setter) => (id) =>
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleObjective = toggleIn(setOpenObjectives);
+  const toggleInitiative = toggleIn(setOpenInitiatives);
+  const openOnly = (setter, ids) => setter((prev) => new Set([...prev, ...ids]));
+
+  // Abre la pestaña y los renglones a los que apunta un ancla. Devuelve si la entendió.
+  const goTo = useCallback(
+    (hash) => {
+      const h = String(hash || "").replace(/^#/, "");
+      if (!h) return false;
+      if (h === INITIATIVES_HASH.risk || h === INITIATIVES_HASH.plan) {
+        setTab(h === INITIATIVES_HASH.risk ? "risk" : "plan");
+        return true;
+      }
+      if (h.startsWith("risk-")) {
+        const o = riskObjectives.find((x) => `risk-${x.riskId}` === h);
+        if (!o) return false;
+        setTab("risk");
+        openOnly(setOpenObjectives, [o.id]);
+        setReveal({ dom: h });
+        return true;
+      }
+      if (h.startsWith("initiative-")) {
+        const it = initiatives.find((x) => `initiative-${x.id}` === h);
+        if (!it) return false;
+        setTab(isRiskObjectiveId(it.strategy_id) ? "risk" : "plan");
+        openOnly(setOpenObjectives, [it.strategy_id]);
+        openOnly(setOpenInitiatives, [it.id]);
+        setReveal({ dom: h });
+        return true;
+      }
+      return false;
+    },
+    [riskObjectives, initiatives]
+  );
+
+  // Al terminar de cargar: el ancla manda; si no hay, la pestaña que se dejó
+  // abierta (o la que tenga algo) y, en cada una, el primer objetivo que aún
+  // no tiene iniciativas: es lo siguiente por hacer.
   useEffect(() => {
-    if (!scrollTo) return;
-    scrollToId(`initiative-${scrollTo}`);
-    setScrollTo(null);
-  }, [scrollTo]);
+    if (!hydrated || arrived) return;
+    setArrived(true);
+    const firstPending = [
+      objectives.find((o) => !initiatives.some((it) => it.strategy_id === o.id)),
+      riskObjectives.find(
+        (o) => riskInitiativesOf(o.id, initiatives).length === 0 && !(o.accepted && o.acknowledged)
+      ),
+    ].filter(Boolean);
+    openOnly(setOpenObjectives, firstPending.map((o) => o.id));
+    if (goTo(window.location.hash)) return;
+    const stored = readStoredTab();
+    if (stored === "plan" || stored === "risk") setTab(stored);
+    else if (objectives.length === 0 && riskObjectives.length > 0) setTab("risk");
+  }, [hydrated, arrived, goTo, objectives, riskObjectives, initiatives]);
+
+  // Anclas dentro de la misma pantalla (los avisos de riesgos).
+  useEffect(() => {
+    if (!arrived) return undefined;
+    const onHash = () => goTo(window.location.hash);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [arrived, goTo]);
+
+  // Desplazamiento al renglón recién abierto o creado (ya pintado).
+  useEffect(() => {
+    if (!reveal) return;
+    document.getElementById(reveal.dom)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (reveal.focus) document.getElementById(reveal.focus)?.focus({ preventScroll: true });
+    setReveal(null);
+  }, [reveal]);
 
   const setField = (id, field, value) => {
     setInitiatives((prev) =>
@@ -178,16 +516,25 @@ export default function StrategicInitiatives() {
     );
   };
 
+  // Deja a la vista una iniciativa: abre su objetivo y su formulario.
+  const showInitiative = (row, focus = false) => {
+    openOnly(setOpenObjectives, [row.strategy_id]);
+    openOnly(setOpenInitiatives, [row.id]);
+    setReveal({ dom: `initiative-${row.id}`, focus: focus ? `ini-title-${row.id}` : null });
+  };
+
   const addInitiative = (strategyId, label = null) => {
-    setInitiatives((prev) => [...prev, emptyInitiative(planId, strategyId, label)]);
+    const row = emptyInitiative(planId, strategyId, label);
+    setInitiatives((prev) => [...prev, row]);
+    showInitiative(row, true);
   };
 
   // Iniciativa ya llena (borrador sugerido por la IA). Solo toca el estado:
-  // el autoguardado la sube con las demás; después se desplaza a su tarjeta.
+  // el autoguardado la sube con las demás; después se abre y se muestra.
   const addInitiativeFrom = (strategyId, label, fields) => {
     const row = { ...emptyInitiative(planId, strategyId, label), ...fields };
     setInitiatives((prev) => [...prev, row]);
-    setScrollTo(row.id);
+    showInitiative(row);
   };
 
   const removeInitiative = async (it) => {
@@ -201,17 +548,12 @@ export default function StrategicInitiatives() {
     }
   };
 
-  // Autoguardado: visión/misión/valores + todas las iniciativas.
+  // Autoguardado de todas las iniciativas.
   // Línea base = datos ya hidratados → cero guardado espurio al abrir.
   const { status: saveStatus, flush } = useAutosave({
-    data: { vmv, initiatives },
+    data: initiatives,
     enabled: hydrated && !!planId,
-    onSave: async () => {
-      await Promise.all([
-        StrategicPlan.update(planId, vmv),
-        Initiative.upsertMany(planId, initiatives),
-      ]);
-    },
+    onSave: () => Initiative.upsertMany(planId, initiatives),
   });
 
   // Convierte un control de la matriz (o una plantilla) en iniciativa.
@@ -237,7 +579,7 @@ export default function StrategicInitiatives() {
       setInitiatives((prev) =>
         prev.some((p) => p.id === formRow.id) ? prev : [...prev, formRow]
       );
-      setScrollTo(formRow.id);
+      showInitiative(formRow);
     } catch (err) {
       console.error("Error al crear la iniciativa:", err);
       setError("No pudimos crear la iniciativa. Intenta de nuevo.");
@@ -270,8 +612,8 @@ export default function StrategicInitiatives() {
     }
   };
 
-  // Exporta la identidad + todas las iniciativas a un archivo de Excel,
-  // agrupadas por perspectiva (como la hoja original del Excel).
+  // Exporta la identidad + todas las iniciativas (las dos pestañas) a un
+  // archivo de Excel, agrupadas por perspectiva (como la hoja original).
   const handleExport = () => {
     const daysBetween = (start, end) => {
       if (!start || !end) return "";
@@ -317,9 +659,9 @@ export default function StrategicInitiatives() {
     const aoa = [
       ["PLAN ESTRATÉGICO · INICIATIVAS"],
       [],
-      ["Visión", vmv.vision || ""],
-      ["Misión", vmv.mission || ""],
-      ["Valores", vmv.core_values || ""],
+      ["Visión", identity.vision || ""],
+      ["Misión", identity.mission || ""],
+      ["Valores", identity.core_values || ""],
       [],
       header,
       ...rows.map((it) => [
@@ -354,19 +696,6 @@ export default function StrategicInitiatives() {
     saveAs(blob, filename);
   };
 
-  // Iniciativas cuyo objetivo ya no es prioridad alta (no se ocultan).
-  const altaIds = new Set([
-    ...objectives.map((o) => o.id),
-    ...riskObjectives.map((o) => o.id),
-  ]);
-  const orphanGroups = {};
-  initiatives
-    .filter((it) => !altaIds.has(it.strategy_id))
-    .forEach((it) => {
-      if (!orphanGroups[it.strategy_id]) orphanGroups[it.strategy_id] = [];
-      orphanGroups[it.strategy_id].push(it);
-    });
-
   const warningText = (w) => {
     if (w.type === "far") {
       return `Termina en ${w.days} días. Para un riesgo ${w.levelLabel.toLowerCase()} se sugiere cerrarla en ${w.limit} días o menos.`;
@@ -379,94 +708,31 @@ export default function StrategicInitiatives() {
     return w.message;
   };
 
-  const renderInitiativeCard = (it) => (
-    <div key={it.id} id={`initiative-${it.id}`} className="p-4 glass rounded-xl space-y-3">
-      <div className="flex items-start gap-2">
-        <input
-          type="text"
-          value={it.title}
-          onChange={(e) => setField(it.id, "title", e.target.value)}
-          placeholder="Nombre de la iniciativa (ej. Capacitar al equipo)…"
-          className={`${FIELD_CLS} font-subtitle`}
-        />
-        <Button data-edit
-          variant="ghost"
-          size="icon"
-          onClick={() => removeInitiative(it)}
-          className="text-red-500 hover:text-red-500 hover:bg-red-500/10 flex-shrink-0"
-          title="Quitar iniciativa"
-        >
-          <Trash2 className="w-4 h-4" />
-        </Button>
-      </div>
+  const renderInitiatives = (list) =>
+    list.map((it) => (
+      <InitiativeRow
+        key={it.id}
+        it={it}
+        open={openInitiatives.has(it.id)}
+        onToggle={toggleInitiative}
+        onField={setField}
+        onRemove={removeInitiative}
+        warnings={byInitiative[it.id] || []}
+        warningText={warningText}
+      />
+    ));
 
-      <div>
-        <label className="text-xs text-muted block mb-1">
-          ¿Cómo sabremos que fue un éxito? (resultado esperado)
-        </label>
-        <input
-          type="text"
-          value={it.expected_result}
-          onChange={(e) => setField(it.id, "expected_result", e.target.value)}
-          placeholder="Ej. Evaluación de clientes mayor a 9.0"
-          className={FIELD_CLS}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="text-xs text-muted block mb-1">Área responsable</label>
-          <input type="text" value={it.area} onChange={(e) => setField(it.id, "area", e.target.value)} placeholder="Ej. Operaciones" className={FIELD_CLS} />
-        </div>
-        <div>
-          <label className="text-xs text-muted block mb-1">Responsable</label>
-          <input type="text" value={it.owner} onChange={(e) => setField(it.id, "owner", e.target.value)} placeholder="Ej. Jefe de operaciones" className={FIELD_CLS} />
-        </div>
-        <div>
-          <label className="text-xs text-muted block mb-1">Fecha de inicio</label>
-          <input type="date" value={it.start_date} onChange={(e) => setField(it.id, "start_date", e.target.value)} className={FIELD_CLS} />
-        </div>
-        <div>
-          <label className="text-xs text-muted block mb-1">Fecha de término</label>
-          <input type="date" value={it.end_date} onChange={(e) => setField(it.id, "end_date", e.target.value)} className={FIELD_CLS} />
-        </div>
-        <div>
-          <label className="text-xs text-muted block mb-1">Presupuesto (MXN)</label>
-          <input type="number" min="0" value={it.budget} onChange={(e) => setField(it.id, "budget", e.target.value)} placeholder="0" className={FIELD_CLS} />
-        </div>
-        <div>
-          <label className="text-xs text-muted block mb-1">Indicador de éxito (KPI)</label>
-          <input type="text" value={it.kpi} onChange={(e) => setField(it.id, "kpi", e.target.value)} placeholder="Ej. 100% del personal capacitado" className={FIELD_CLS} />
-        </div>
-      </div>
-
-      {byInitiative[it.id]?.length > 0 && (
-        <div className="space-y-1">
-          {byInitiative[it.id].map((w) => (
-            <p
-              key={`${w.type}-${it.id}`}
-              className="text-xs flex items-start gap-1.5 text-amber-600 dark:text-amber-400"
-            >
-              <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-              <span>{warningText(w)}</span>
-            </p>
-          ))}
-        </div>
-      )}
-
-      <div>
-        <label className="text-xs text-muted block mb-1">
-          Plan de trabajo (los pasos, uno por línea)
-        </label>
-        <textarea
-          value={it.steps}
-          onChange={(e) => setField(it.id, "steps", e.target.value)}
-          rows={3}
-          placeholder={"1. Diseñar el plan\n2. Implementarlo\n3. Evaluar resultados"}
-          className={`${FIELD_CLS} resize-y`}
-        />
-      </div>
-    </div>
+  const addButton = (onClick, isFirst) => (
+    <button data-edit
+      type="button"
+      onClick={onClick}
+      className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl border border-dashed border-[var(--card-border)] text-accent hover:bg-accent/10 hover:border-accent/60 transition-colors"
+    >
+      <Plus className="w-4 h-4" />
+      <span className="text-sm font-subtitle">
+        {isFirst ? "Agregar la primera iniciativa" : "Agregar otra iniciativa"}
+      </span>
+    </button>
   );
 
   // Botón "Convertir en iniciativa" / "Ya en tu plan ↓" para un control o
@@ -479,7 +745,7 @@ export default function StrategicInitiatives() {
           type="button"
           variant="ghost"
           className="text-accent w-full sm:w-auto"
-          onClick={() => scrollToId(`initiative-${existing.id}`)}
+          onClick={() => showInitiative(existing)}
         >
           Ya en tu plan ↓
         </Button>
@@ -528,141 +794,212 @@ export default function StrategicInitiatives() {
     );
   };
 
-  const renderRiskCard = (o) => {
-    const list = riskInitiativesOf(o.id, initiatives);
+  // ---------- Objetivo que viene de la planeación ----------
+  const renderPlanObjective = (obj) => {
+    const list = initiatives.filter((it) => it.strategy_id === obj.id);
     return (
-      <Card
-        key={o.id}
-        id={`risk-${o.riskId}`}
-        className={`glass border-2 ${o.level === "INTOLERABLE" ? "border-red-500/30" : "border-orange-500/30"}`}
+      <ObjectiveSection
+        key={obj.id}
+        domId={`objective-${obj.id}`}
+        open={openObjectives.has(obj.id)}
+        onToggle={() => toggleObjective(obj.id)}
+        title={obj.label}
+        note={obj.kind ? `${obj.kind} detectada en tu diagnóstico externo` : undefined}
+        count={list.length === 0 ? "Sin iniciativas" : countText(list.length)}
+        pending={list.length === 0}
       >
-        <CardContent className="p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-            <p className="font-subtitle text-sm flex-grow">{o.label}</p>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-subtitle border border-green-500/40 bg-green-500/10 text-green-600 dark:text-green-400 flex-shrink-0 self-start">
-              Prioridad alta
-            </span>
-          </div>
-
-          <RiskObjectiveBadges objective={o} />
-
-          <p className="text-xs text-muted">
-            Estrategia: {o.strategy || "Sin definir"}
-            {o.residualLabel
-              ? ` · Después de controles: ${o.residualLabel}`
-              : " · Sin nivel después de controles"}
-            {" · Prioridad alta por definición: no necesita calificación."}
-          </p>
-
-          {o.accepted && !o.acknowledged && (
-            <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm space-y-3">
-              <p>
-                Decidiste aceptar este riesgo. Un riesgo crítico aceptado al menos necesita una
-                señal de alerta y un plan de reacción. Si ya los tienes, confírmalo; si no,
-                convierte las sugerencias de abajo en iniciativas.
-              </p>
-              <Button data-edit
-                type="button"
-                variant="outline"
-                className="glass hover:border-accent font-subtitle w-full sm:w-auto"
-                onClick={() => acknowledge(o)}
-              >
-                <CheckCircle2 className="w-4 h-4 mr-2" /> Lo tengo controlado
-              </Button>
-            </div>
-          )}
-          {o.accepted && o.acknowledged && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-green-600 dark:text-green-400">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
-                Confirmaste que lo tienes controlado. Este riesgo ya no aparece en las alertas.
-              </span>
+        <div className="space-y-2">
+          {renderInitiatives(list)}
+          {/* Iniciativa sugerida por el diagnóstico externo (un clic la agrega) */}
+          {obj.suggestion &&
+            !list.some((it) => (it.title || "").trim() === obj.suggestion) && (
               <button data-edit
                 type="button"
-                onClick={() => unacknowledge(o)}
-                className="text-accent hover:underline"
+                onClick={() => addInitiativeFrom(obj.id, null, { title: obj.suggestion })}
+                className="w-full flex items-start gap-3 p-3 glass rounded-xl text-left hover:border-accent transition-colors"
               >
-                Quitar confirmación
+                <Sparkles className="w-4 h-4 text-accent flex-shrink-0 mt-0.5" />
+                <span className="text-sm min-w-0">
+                  <span className="font-subtitle">Iniciativa sugerida:</span> {obj.suggestion}
+                  <span className="block text-xs text-accent font-subtitle mt-0.5">Agregar al plan →</span>
+                </span>
               </button>
-            </div>
-          )}
+            )}
+          <IaInitiativeSuggest
+            objective={{
+              id: obj.id,
+              label: obj.label,
+              tipo: "debilidad",
+              perspectiva: perspectiveFor(obj),
+              fuente: obj.source,
+            }}
+            existingTitles={list.map((it) => (it.title || "").trim()).filter(Boolean)}
+            onAdd={(fields) => addInitiativeFrom(obj.id, null, fields)}
+          />
+          {addButton(() => addInitiative(obj.id), list.length === 0)}
+        </div>
+      </ObjectiveSection>
+    );
+  };
 
-          {o.controls.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-xs font-subtitle uppercase tracking-wide text-muted">
-                Controles de tu matriz
-              </p>
-              {o.controls.map((c) => (
-                <div
-                  key={c.n}
-                  className="p-3 glass rounded-xl flex flex-col sm:flex-row sm:items-center gap-2"
-                >
-                  <div className="flex-grow space-y-1.5">
-                    <p className="text-sm">{c.text}</p>
-                    <div className="flex flex-wrap gap-1.5 items-center">
-                      {c.impact && <span className={`${SMALL_CHIP} glass`}>{c.impact}</span>}
-                      {c.grade && (
-                        <span className={`${SMALL_CHIP} ${GRADE_CHIP[c.grade] || "glass"}`}>
-                          Control {c.grade}
-                        </span>
-                      )}
-                      <span className={`${SMALL_CHIP} glass text-muted`}>
-                        {c.hasResponsible
-                          ? "Tiene responsable en la matriz"
-                          : "Sin responsable en la matriz"}
-                      </span>
-                    </div>
-                  </div>
-                  {renderAdoptButton(o, controlSourceKey(o.id, c.n), { control: c })}
-                </div>
-              ))}
-            </div>
-          )}
+  // ---------- Objetivo que viene de la matriz de riesgos ----------
+  const renderRiskObjective = (o) => {
+    const list = riskInitiativesOf(o.id, initiatives);
+    const settled = o.accepted && o.acknowledged;
+    const alerts = warnings.filter((w) => w.riskId === o.riskId).length;
+    return (
+      <ObjectiveSection
+        key={o.id}
+        domId={`risk-${o.riskId}`}
+        open={openObjectives.has(o.id)}
+        onToggle={() => toggleObjective(o.id)}
+        title={o.label}
+        badges={<RiskObjectiveBadges objective={o} />}
+        count={list.length > 0 ? countText(list.length) : settled ? "Aceptado y controlado" : "Sin iniciativas"}
+        pending={list.length === 0 && !settled}
+        alerts={alerts}
+        tone={o.level === "INTOLERABLE" ? "border-red-500/40" : "border-orange-500/40"}
+      >
+        <p className="text-xs text-muted">
+          Estrategia: {o.strategy || "Sin definir"}
+          {o.residualLabel
+            ? ` · Después de controles: ${o.residualLabel}`
+            : " · Sin nivel después de controles"}
+          {" · Prioridad alta por definición: no necesita calificación."}
+        </p>
 
-          {(o.controls.length === 0 || o.accepted) && renderTemplates(o)}
-
-          <div className="space-y-3">
-            {list.map(renderInitiativeCard)}
-            <IaInitiativeSuggest
-              objective={{
-                id: o.id,
-                label: o.label,
-                tipo: "riesgo",
-                perspectiva: o.perspective,
-                estrategia: o.strategy,
-                nivel: o.levelLabel,
-                controles: o.controls.map((c) => c.text),
-              }}
-              existingTitles={list.map((it) => (it.title || "").trim()).filter(Boolean)}
-              onAdd={(fields) => addInitiativeFrom(o.id, o.label, fields)}
-            />
+        {o.accepted && !o.acknowledged && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm space-y-3">
+            <p>
+              Decidiste aceptar este riesgo. Un riesgo crítico aceptado al menos necesita una
+              señal de alerta y un plan de reacción. Si ya los tienes, confírmalo; si no,
+              convierte las sugerencias de abajo en iniciativas.
+            </p>
+            <Button data-edit
+              type="button"
+              variant="outline"
+              className="glass hover:border-accent font-subtitle w-full sm:w-auto"
+              onClick={() => acknowledge(o)}
+            >
+              <CheckCircle2 className="w-4 h-4 mr-2" /> Lo tengo controlado
+            </Button>
+          </div>
+        )}
+        {settled && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-green-600 dark:text-green-400">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+              Confirmaste que lo tienes controlado. Este riesgo ya no aparece en las alertas.
+            </span>
             <button data-edit
               type="button"
-              onClick={() => addInitiative(o.id, o.label)}
-              className="w-full flex items-center justify-center gap-2 p-3 glass rounded-xl text-accent hover:bg-accent/10 transition-colors"
+              onClick={() => unacknowledge(o)}
+              className="text-accent hover:underline"
             >
-              <Plus className="w-4 h-4" />
-              <span className="text-sm font-subtitle">
-                {list.length === 0 ? "Agregar la primera iniciativa" : "Agregar otra iniciativa"}
-              </span>
+              Quitar confirmación
             </button>
           </div>
+        )}
 
-          {/* Sin perspectiva: se asigna aquí mismo, sin ir a la matriz */}
-          {!o.perspective && (
-            <InlinePerspectivePicker riskId={o.riskId} value={null} onSaved={reload} />
+        {/* Lo que ya está en el plan va primero */}
+        <div className="space-y-2">
+          {list.length > 0 && (
+            <p className="text-xs font-subtitle uppercase tracking-wide text-muted">En tu plan</p>
           )}
+          {renderInitiatives(list)}
+        </div>
 
-          <div className="flex flex-wrap gap-4 text-xs">
-            <Link
-              to={createPageUrl(`AddRisk?id=${o.riskId}`)}
-              className="inline-flex items-center gap-1.5 text-accent font-subtitle hover:underline"
-            >
-              <ExternalLink className="w-3 h-3" /> Corregir probabilidad e impacto en la matriz →
-            </Link>
+        {o.controls.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-subtitle uppercase tracking-wide text-muted">
+              Controles de tu matriz
+            </p>
+            {o.controls.map((c) => (
+              <div
+                key={c.n}
+                className="p-3 glass rounded-xl flex flex-col sm:flex-row sm:items-center gap-2"
+              >
+                <div className="flex-grow space-y-1.5">
+                  <p className="text-sm">{c.text}</p>
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    {c.impact && <span className={`${SMALL_CHIP} glass`}>{c.impact}</span>}
+                    {c.grade && (
+                      <span className={`${SMALL_CHIP} ${GRADE_CHIP[c.grade] || "glass"}`}>
+                        Control {c.grade}
+                      </span>
+                    )}
+                    <span className={`${SMALL_CHIP} glass text-muted`}>
+                      {c.hasResponsible
+                        ? "Tiene responsable en la matriz"
+                        : "Sin responsable en la matriz"}
+                    </span>
+                  </div>
+                </div>
+                {renderAdoptButton(o, controlSourceKey(o.id, c.n), { control: c })}
+              </div>
+            ))}
           </div>
-        </CardContent>
-      </Card>
+        )}
+
+        {(o.controls.length === 0 || o.accepted) && renderTemplates(o)}
+
+        <div className="space-y-2">
+          <IaInitiativeSuggest
+            objective={{
+              id: o.id,
+              label: o.label,
+              tipo: "riesgo",
+              perspectiva: o.perspective,
+              estrategia: o.strategy,
+              nivel: o.levelLabel,
+              controles: o.controls.map((c) => c.text),
+            }}
+            existingTitles={list.map((it) => (it.title || "").trim()).filter(Boolean)}
+            onAdd={(fields) => addInitiativeFrom(o.id, o.label, fields)}
+          />
+          {addButton(() => addInitiative(o.id, o.label), list.length === 0)}
+        </div>
+
+        {/* Sin perspectiva: se asigna aquí mismo, sin ir a la matriz */}
+        {!o.perspective && (
+          <InlinePerspectivePicker riskId={o.riskId} value={null} onSaved={reload} />
+        )}
+
+        <div className="flex flex-wrap gap-4 text-xs">
+          <Link
+            to={createPageUrl(`AddRisk?id=${o.riskId}`)}
+            className="inline-flex items-center gap-1.5 text-accent font-subtitle hover:underline"
+          >
+            <ExternalLink className="w-3 h-3" /> Corregir probabilidad e impacto en la matriz →
+          </Link>
+        </div>
+      </ObjectiveSection>
+    );
+  };
+
+  // ---------- Iniciativas de objetivos que ya no son prioridad alta ----------
+  const renderOrphans = (groups, intro) => {
+    const entries = Object.entries(groups);
+    if (entries.length === 0) return null;
+    return (
+      <div className="space-y-3 pt-2">
+        <div>
+          <h3 className="font-subtitle">Otras iniciativas</h3>
+          <p className="text-xs text-muted">{intro}</p>
+        </div>
+        {entries.map(([sid, list]) => (
+          <ObjectiveSection
+            key={sid}
+            domId={`objective-${sid}`}
+            open={openObjectives.has(sid)}
+            onToggle={() => toggleObjective(sid)}
+            title={allLabels[sid] || orphanLabelFor(list) || sid}
+            count={countText(list.length)}
+          >
+            <div className="space-y-2">{renderInitiatives(list)}</div>
+          </ObjectiveSection>
+        ))}
+      </div>
     );
   };
 
@@ -671,10 +1008,10 @@ export default function StrategicInitiatives() {
   // estados vacíos con initiatives = [] y planId = null.
   if (loading || (!hydrated && !loadError)) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6 max-w-4xl mx-auto">
         <div className="glass rounded-3xl p-8 animate-pulse h-24" />
         {[1, 2, 3].map((i) => (
-          <div key={i} className="glass rounded-3xl p-6 animate-pulse h-32" />
+          <div key={i} className="glass rounded-3xl p-6 animate-pulse h-20" />
         ))}
       </div>
     );
@@ -682,8 +1019,67 @@ export default function StrategicInitiatives() {
 
   const shownError = loadError || error;
 
+  // Resumen de cada pestaña y control de abrir / cerrar todo.
+  const planInitiatives = initiatives.filter((it) => !isRiskObjectiveId(it.strategy_id)).length;
+  const riskInitiatives = initiatives.length - planInitiatives;
+  const planPending = objectives.filter((o) => !initiatives.some((it) => it.strategy_id === o.id)).length;
+  const riskPending = riskObjectives.filter(
+    (o) => riskInitiativesOf(o.id, initiatives).length === 0 && !(o.accepted && o.acknowledged)
+  ).length;
+  const tabs = [
+    {
+      key: "plan",
+      icon: Compass,
+      label: "De tu planeación",
+      detail: `${objectives.length === 1 ? "1 objetivo" : `${objectives.length} objetivos`} · ${countText(planInitiatives)}`,
+      pending: planPending,
+    },
+    {
+      key: "risk",
+      icon: ShieldAlert,
+      label: "De gestión del riesgo",
+      detail: `${riskObjectives.length === 1 ? "1 riesgo crítico" : `${riskObjectives.length} riesgos críticos`} · ${countText(riskInitiatives)}`,
+      pending: riskPending,
+    },
+  ];
+  const visibleIds =
+    activeTab === "risk"
+      ? [...riskObjectives.map((o) => o.id), ...Object.keys(orphanGroups.risk)]
+      : [...objectives.map((o) => o.id), ...Object.keys(orphanGroups.plan)];
+  const allOpen = visibleIds.length > 0 && visibleIds.every((id) => openObjectives.has(id));
+  const toggleAll = () =>
+    setOpenObjectives((prev) => {
+      const next = new Set(prev);
+      visibleIds.forEach((id) => (allOpen ? next.delete(id) : next.add(id)));
+      return next;
+    });
+  const pendingText = (n) => (n === 1 ? "1 sin iniciativas" : `${n} sin iniciativas`);
+
+  const sectionHeader = (title, text, pending) => (
+    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0">
+        <h2 className="text-xl font-title">{title}</h2>
+        <p className="text-sm text-muted">
+          {text}
+          {pending > 0 && (
+            <span className="text-amber-700 dark:text-amber-400"> {pendingText(pending)}.</span>
+          )}
+        </p>
+      </div>
+      {visibleIds.length > 1 && (
+        <button
+          type="button"
+          onClick={toggleAll}
+          className="text-xs text-accent font-subtitle hover:underline underline-offset-4 flex-shrink-0"
+        >
+          {allOpen ? "Cerrar todos" : "Abrir todos"}
+        </button>
+      )}
+    </div>
+  );
+
   return (
-    <div className="space-y-8 max-w-3xl mx-auto pb-24">
+    <div className="space-y-6 max-w-4xl mx-auto pb-24">
       {/* Header */}
       <div className="flex items-center gap-4 flex-wrap">
         <Link to={createPageUrl("StrategicPlanning")}>
@@ -711,196 +1107,133 @@ export default function StrategicInitiatives() {
         </Button>
       </div>
 
-      {/* Intro */}
-      <Card className="glass">
-        <CardContent className="p-6">
-          <div className="flex items-start gap-4">
-            <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center flex-shrink-0">
-              <Info className="w-5 h-5 text-accent" />
-            </div>
-            <div>
-              <h2 className="font-subtitle text-lg mb-1">¿Qué hago aquí?</h2>
-              <p className="text-sm text-muted leading-relaxed">
-                Define primero la identidad de tu empresa (visión, misión y valores). Después,
-                por cada objetivo de <span className="font-subtitle">prioridad alta</span> de tu
-                mapa calibrado, agrega las iniciativas que lo harán realidad: quién lo hace,
-                para cuándo, con qué presupuesto y cómo medirás el éxito.
-                {riskObjectives.length > 0 &&
-                  " Los riesgos Alto o Intolerable de tu matriz aparecen primero: son prioridad alta por definición. Convierte sus controles en iniciativas con un clic."}
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Avisos sobre riesgos (nunca bloquean) */}
-      <RiskWarningsCard warnings={warnings} />
-
-      {/* Visión / Misión / Valores */}
-      <Card className="glass">
-        <CardContent className="p-6 space-y-4">
-          <h2 className="font-subtitle text-sm text-accent uppercase tracking-wide">
-            La identidad de tu empresa
-          </h2>
-          <div>
-            <label className="text-sm flex items-center gap-2 mb-1.5">
-              <Compass className="w-4 h-4 text-accent" /> Visión
-              <span className="text-xs text-muted">— ¿a dónde quieres llegar?</span>
-            </label>
-            <textarea
-              value={vmv.vision}
-              onChange={(e) => setVmv((p) => ({ ...p, vision: e.target.value }))}
-              rows={2}
-              placeholder="Ej. Ser la empresa líder de nuestro sector en la región para 2030…"
-              className={`${FIELD_CLS} resize-y`}
-            />
-          </div>
-          <div>
-            <label className="text-sm flex items-center gap-2 mb-1.5">
-              <Target className="w-4 h-4 text-accent" /> Misión
-              <span className="text-xs text-muted">— ¿para qué existes hoy?</span>
-            </label>
-            <textarea
-              value={vmv.mission}
-              onChange={(e) => setVmv((p) => ({ ...p, mission: e.target.value }))}
-              rows={2}
-              placeholder="Ej. Ofrecer a nuestros clientes… con calidad y servicio extraordinarios…"
-              className={`${FIELD_CLS} resize-y`}
-            />
-          </div>
-          <div>
-            <label className="text-sm flex items-center gap-2 mb-1.5">
-              <Gem className="w-4 h-4 text-accent" /> Valores
-              <span className="text-xs text-muted">— ¿qué principios te guían?</span>
-            </label>
-            <textarea
-              value={vmv.core_values}
-              onChange={(e) => setVmv((p) => ({ ...p, core_values: e.target.value }))}
-              rows={2}
-              placeholder="Ej. Honestidad, servicio, mejora continua…"
-              className={`${FIELD_CLS} resize-y`}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Objetivos de prioridad alta */}
-      <div className="space-y-5">
-        <h2 className="text-xl font-title">Tus objetivos de prioridad alta</h2>
-        {risksEnabled && riskObjectives.length === 0 && (
-          <p className="text-xs text-muted -mt-3">
-            Ningún riesgo de tu matriz es Alto o Intolerable. Si alguno sube de nivel, aparecerá
-            aquí como objetivo.
+      {/* Ayuda: abierta mientras no hay iniciativas; después, a un clic */}
+      <details
+        className="glass rounded-2xl px-4 py-3 text-sm"
+        open={helpOpen}
+        onToggle={(e) => setHelpOpen(e.currentTarget.open)}
+      >
+        <summary className="cursor-pointer font-subtitle flex items-center gap-2 list-none">
+          <Info className="w-4 h-4 text-accent" /> ¿Qué hago aquí?
+        </summary>
+        <div className="mt-3 space-y-2 text-muted leading-relaxed">
+          <p>
+            Por cada objetivo de <span className="font-subtitle text-foreground">prioridad alta</span>, agrega las
+            iniciativas que lo harán realidad: quién lo hace, para cuándo, con qué presupuesto y cómo medirás el
+            éxito.
           </p>
-        )}
+          <p>
+            Abre un objetivo para ver sus iniciativas y abre una iniciativa para editarla.
+            {showRiskTab &&
+              " Hay dos pestañas: los objetivos que salen de tu planeación (las debilidades que calificaste con prioridad alta) y los de gestión del riesgo (los riesgos Alto o Intolerable de tu matriz, cuyos controles se convierten en iniciativas con un clic)."}
+          </p>
+          <p>
+            La visión, la misión y los valores ahora están en{" "}
+            <Link to={createPageUrl("StrategicIdentity")} className="text-accent font-subtitle hover:underline">
+              Identidad de la empresa
+            </Link>
+            .
+          </p>
+        </div>
+      </details>
 
-        {riskObjectives.map(renderRiskCard)}
-
-        {objectives.length === 0 ? (
-          <Card className="glass">
-            <CardContent className="p-8 text-center text-muted space-y-3">
-              <p className="text-sm">
-                {riskObjectives.length > 0
-                  ? "Aún no hay debilidades de prioridad alta. Califícalas en el resumen para sumarlas a tu plan."
-                  : "Aún no hay estrategias de prioridad alta. Califica tus debilidades en el resumen para definir tus objetivos."}
-              </p>
-              <Link to={createPageUrl("StrategicSummary")} className="text-accent text-sm font-subtitle hover:underline">
-                Ir al resumen y priorización →
-              </Link>
-            </CardContent>
-          </Card>
-        ) : (
-          objectives.map((obj) => {
-            const list = initiatives.filter((it) => it.strategy_id === obj.id);
+      {/* Pestañas: de dónde viene cada objetivo */}
+      {showRiskTab && (
+        <div role="tablist" aria-label="Origen de los objetivos" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {tabs.map((t) => {
+            const active = activeTab === t.key;
             return (
-              <Card key={obj.id} className="glass">
-                <CardContent className="p-6">
-                  <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
-                    <div className="flex-grow min-w-0">
-                      <p className="font-subtitle text-sm">{obj.label}</p>
-                      {obj.kind && (
-                        <p className="text-xs text-muted mt-1">
-                          {obj.kind} detectada en tu diagnóstico externo
-                        </p>
-                      )}
-                    </div>
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-subtitle border border-green-500/40 bg-green-500/10 text-green-600 dark:text-green-400 flex-shrink-0">
-                      Prioridad alta
-                    </span>
-                  </div>
-                  <div className="space-y-3">
-                    {list.map(renderInitiativeCard)}
-                    {/* Iniciativa sugerida por el diagnóstico externo (un clic la agrega) */}
-                    {obj.suggestion &&
-                      !list.some((it) => (it.title || "").trim() === obj.suggestion) && (
-                        <button data-edit
-                          type="button"
-                          onClick={() => addInitiativeFrom(obj.id, null, { title: obj.suggestion })}
-                          className="w-full flex items-start gap-3 p-3 glass rounded-xl text-left hover:border-accent transition-colors"
-                        >
-                          <Sparkles className="w-4 h-4 text-accent flex-shrink-0 mt-0.5" />
-                          <span className="text-sm min-w-0">
-                            <span className="font-subtitle">Iniciativa sugerida:</span> {obj.suggestion}
-                            <span className="block text-xs text-accent font-subtitle mt-0.5">Agregar al plan →</span>
-                          </span>
-                        </button>
-                      )}
-                    <IaInitiativeSuggest
-                      objective={{
-                        id: obj.id,
-                        label: obj.label,
-                        tipo: "debilidad",
-                        perspectiva: perspectiveFor(obj),
-                        fuente: obj.source,
-                      }}
-                      existingTitles={list.map((it) => (it.title || "").trim()).filter(Boolean)}
-                      onAdd={(fields) => addInitiativeFrom(obj.id, null, fields)}
-                    />
-                    <button data-edit
-                      type="button"
-                      onClick={() => addInitiative(obj.id)}
-                      className="w-full flex items-center justify-center gap-2 p-3 glass rounded-xl text-accent hover:bg-accent/10 transition-colors"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span className="text-sm font-subtitle">
-                        {list.length === 0 ? "Agregar la primera iniciativa" : "Agregar otra iniciativa"}
-                      </span>
-                    </button>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })
-        )}
-      </div>
-
-      {/* Iniciativas de objetivos que ya no son prioridad alta */}
-      {Object.keys(orphanGroups).length > 0 && (
-        <div className="space-y-5">
-          <h2 className="text-xl font-title">Otras iniciativas</h2>
-          <p className="text-sm text-muted -mt-3">
-            Estas iniciativas pertenecen a objetivos que ya no son de prioridad alta. Se
-            conservan por si cambias tus calificaciones.
-          </p>
-          {Object.entries(orphanGroups).map(([sid, list]) => (
-            <Card key={sid} className="glass">
-              <CardContent className="p-6">
-                <p className="font-subtitle text-sm mb-1">
-                  {allLabels[sid] || orphanLabelFor(list) || sid}
-                </p>
-                {isRiskObjectiveId(sid) && (
-                  <p className="text-xs text-muted">
-                    {risksEnabled
-                      ? "Este riesgo ya no es Alto ni Intolerable en tu matriz (o fue eliminado). Sus iniciativas se conservan."
-                      : "Estas iniciativas vienen de tu matriz de riesgos."}
-                  </p>
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                id={`tab-${t.key}`}
+                aria-selected={active}
+                aria-controls="initiatives-panel"
+                onClick={() => chooseTab(t.key)}
+                className={`flex items-center gap-3 px-4 py-3 rounded-2xl border text-left transition-colors ${
+                  active ? "bg-accent/15 border-accent" : "glass hover:border-accent/60"
+                }`}
+              >
+                <t.icon className={`w-5 h-5 flex-shrink-0 ${active ? "text-accent" : "text-muted"}`} />
+                <span className="min-w-0 flex-grow">
+                  <span className="block font-subtitle">{t.label}</span>
+                  <span className="block text-xs text-muted truncate">{t.detail}</span>
+                </span>
+                {t.pending > 0 && (
+                  <span
+                    className="px-2 py-0.5 rounded-full text-xs font-subtitle border border-amber-400/40 bg-amber-400/10 text-amber-700 dark:text-amber-400 flex-shrink-0"
+                    title={pendingText(t.pending)}
+                  >
+                    {t.pending === 1 ? "1 pendiente" : `${t.pending} pendientes`}
+                  </span>
                 )}
-                <div className="space-y-3 mt-4">{list.map(renderInitiativeCard)}</div>
-              </CardContent>
-            </Card>
-          ))}
+              </button>
+            );
+          })}
         </div>
       )}
+
+      <div
+        id="initiatives-panel"
+        role={showRiskTab ? "tabpanel" : undefined}
+        aria-labelledby={showRiskTab ? `tab-${activeTab}` : undefined}
+        className="space-y-4"
+      >
+        {activeTab === "plan" ? (
+          <>
+            {sectionHeader(
+              "Objetivos de tu planeación",
+              "Las debilidades que calificaste con prioridad alta en tu resumen.",
+              planPending
+            )}
+            {objectives.length === 0 ? (
+              <Card className="glass">
+                <CardContent className="p-8 text-center text-muted space-y-3">
+                  <p className="text-sm">
+                    Aún no hay debilidades de prioridad alta. Califícalas en el resumen para definir tus objetivos.
+                  </p>
+                  <Link to={createPageUrl("StrategicSummary")} className="text-accent text-sm font-subtitle hover:underline">
+                    Ir al resumen y priorización →
+                  </Link>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-3">{objectives.map(renderPlanObjective)}</div>
+            )}
+            {renderOrphans(
+              orphanGroups.plan,
+              "Pertenecen a objetivos que ya no son de prioridad alta. Se conservan por si cambias tus calificaciones."
+            )}
+          </>
+        ) : (
+          <>
+            {sectionHeader(
+              "Riesgos críticos de tu matriz",
+              "Los riesgos Alto o Intolerable son prioridad alta por definición: no necesitan calificación.",
+              riskPending
+            )}
+            {/* Avisos sobre riesgos (nunca bloquean) */}
+            <RiskWarningsCard warnings={warnings} />
+            {riskObjectives.length === 0 ? (
+              <Card className="glass">
+                <CardContent className="p-8 text-center text-muted text-sm">
+                  Ningún riesgo de tu matriz es Alto o Intolerable. Si alguno sube de nivel, aparecerá aquí como
+                  objetivo.
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-3">{riskObjectives.map(renderRiskObjective)}</div>
+            )}
+            {renderOrphans(
+              orphanGroups.risk,
+              risksEnabled
+                ? "Vienen de riesgos que ya no son Alto ni Intolerable en tu matriz (o que fueron eliminados). Se conservan."
+                : "Estas iniciativas vienen de tu matriz de riesgos."
+            )}
+          </>
+        )}
+      </div>
 
       {shownError && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm">
@@ -910,9 +1243,9 @@ export default function StrategicInitiatives() {
 
       {/* Navegación del recorrido */}
       <div className="flex justify-between gap-3 flex-wrap">
-        <Link to={createPageUrl("StrategicMapCalibrated")}>
+        <Link to={createPageUrl("StrategicIdentity")}>
           <Button variant="outline" className="glass hover:border-accent font-subtitle">
-            <ArrowLeft className="w-4 h-4 mr-2" /> Mapa calibrado
+            <ArrowLeft className="w-4 h-4 mr-2" /> Identidad de la empresa
           </Button>
         </Link>
         <Link to={createPageUrl("ScoreCard")}>

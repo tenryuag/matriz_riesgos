@@ -294,9 +294,9 @@ export function StrategicMapBase({ calibrated = false }) {
             {calibrated ? "Mapa estratégico" : "Resumen y priorización"}
           </Button>
         </Link>
-        <Link to={createPageUrl(calibrated ? "StrategicInitiatives" : "StrategicMapCalibrated")}>
+        <Link to={createPageUrl(calibrated ? "StrategicIdentity" : "StrategicMapCalibrated")}>
           <Button variant="outline" className="glass hover:border-accent font-subtitle">
-            {calibrated ? "Siguiente: Iniciativas estratégicas →" : "Siguiente: Mapa calibrado →"}
+            {calibrated ? "Siguiente: Identidad de la empresa →" : "Siguiente: Mapa calibrado →"}
           </Button>
         </Link>
       </div>

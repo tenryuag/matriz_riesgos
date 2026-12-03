@@ -36,6 +36,7 @@ import {
   ShieldAlert,
   History,
   Waypoints,
+  Gem,
   NotebookPen,
   MessagesSquare,
 } from "lucide-react";
@@ -172,6 +173,7 @@ export const MODULES = [
       { pageKey: "StrategicRisks", nameKey: "navStrategicRisks", icon: ShieldAlert, group: "strategy" },
       { pageKey: "StrategicMap", nameKey: "navStrategicMap", icon: Map, group: "strategy" },
       { pageKey: "StrategicMapCalibrated", nameKey: "navStrategicMapCalibrated", icon: Filter, group: "strategy" },
+      { pageKey: "StrategicIdentity", nameKey: "navStrategicIdentity", icon: Gem, group: "action" },
       { pageKey: "StrategicInitiatives", nameKey: "navStrategicInitiatives", icon: ClipboardList, group: "action" },
       { pageKey: "ScoreCard", nameKey: "navScoreCard", icon: Trophy, group: "action" },
       // Mockups anteriores; accesibles por URL sin aparecer en el menú.
