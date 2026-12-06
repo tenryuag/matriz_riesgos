@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS public.dep_decisions (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   measurement_id uuid NOT NULL REFERENCES public.dep_measurements(id) ON DELETE CASCADE,
   decision_date  date,
-  requester      text CHECK (requester IS NULL OR char_length(requester) <= 300),       -- «Área / persona que solicita ayuda»
+  requester      text CHECK (requester IS NULL OR char_length(requester) <= 300),       -- «Puesto / persona que solicita ayuda»
   description    text CHECK (description IS NULL OR char_length(description) <= 2000),  -- «Situación o decisión solicitada»
   intervention   text CHECK (intervention IS NULL OR intervention IN
                    ('autorizar', 'decidir', 'resolver', 'indicar', 'validar', 'desbloquear')),

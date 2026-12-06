@@ -10,6 +10,13 @@ Fuentes del método (en `docs/`, sin versionar): `Prompt Cliente.docx`
 (versión 2.1), `VIA Mapa de dependencia.xlsx` (plantilla) y
 `Ejemplo VIA Mapa de dependencia.xlsx` (trae datos reales: no subirlo).
 
+La plantilla es la guardada el 2-dic-2026. Frente a la del 25-nov solo cambia
+un encabezado de «Decisiones que tomas»: «Área / persona que solicita ayuda»
+pasó a «Puesto / persona que solicita ayuda» (la app usa el nuevo). La hoja
+«Instrucciones» y el prompt siguen diciendo «área o persona», y así se le
+describe el dato al asistente. El prompt y el ejemplo no han cambiado desde
+el 25-nov.
+
 ## Del Excel a la app
 
 El menú del módulo son tres pasos y dos resultados, en el orden del método:

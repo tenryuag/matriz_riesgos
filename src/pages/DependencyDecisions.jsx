@@ -169,12 +169,12 @@ function DecisionRow({ row, onChange, onMove, onRemove, onEnter }) {
     >
       <div className="flex flex-col order-1 cq-md:order-none col-span-2 cq-md:col-span-5 cq-lg:col-span-1">
         <label htmlFor={`dr-${row.id}`} className={label}>
-          Área / persona que solicita ayuda
+          Puesto / persona que solicita ayuda
         </label>
         <FieldBox>
           <AutoTextarea
             id={`dr-${row.id}`}
-            aria-label="Área o persona que solicita ayuda"
+            aria-label="Puesto o persona que solicita ayuda"
             value={row.requester}
             onChange={(v) => set("requester")(v.replace(/\n/g, " "))}
             onKeyDown={(e) => {
@@ -524,7 +524,7 @@ export default function DependencyDecisions() {
                       className={`hidden cq-lg:grid ${COLS} gap-2 items-end text-xs text-muted font-subtitle px-0.5 pb-3`}
                       aria-hidden="true"
                     >
-                      <span>Área / persona que solicita ayuda</span>
+                      <span>Puesto / persona que solicita ayuda</span>
                       <span>Situación o decisión solicitada</span>
                       <span>Tipo de intervención</span>
                       <span>¿Por qué llegó a ti?</span>
