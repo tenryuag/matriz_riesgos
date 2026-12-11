@@ -7,7 +7,7 @@ La app expone un **servidor MCP** (Model Context Protocol) para que un cliente d
 - **Mismos cálculos que la app**: prioridades, FODA y estados financieros (modelo MP-AFH1: Estado de Resultados, Balance, Estado de cambios, EBITDA, 41 razones y análisis opcionales) salen de los módulos de `src/config/` copiados a la función con `npm run mcp:sync`.
 - **Costo para nosotros**: solo la invocación de la Edge Function (despreciable). La conversación la paga el usuario con su propia cuenta de Claude.
 
-> **Nota:** el **asistente de IA dentro de la app** (botones «Explicar con IA», «Importar desde PDF», «Sugerir con IA», «Sugerir iniciativa con IA» y el Resumen ejecutivo) es **otra pieza**: la Edge Function `ia`, que llama a Claude con la llave de la consultoría y sin chat; está documentada en [IA.md](./IA.md). Las dos funciones comparten los módulos de `supabase/functions/_shared/app/` (copias de `src/config/` hechas con `npm run mcp:sync`), pero cada una se despliega por separado: desplegar `ia` no toca a `mcp`.
+> **Nota:** el **asistente de IA dentro de la app** (botones «Explicar con IA» —apagado desde el 7-dic-2026—, «Importar desde PDF», «Sugerir con IA», «Sugerir iniciativa con IA» y el Resumen ejecutivo) es **otra pieza**: la Edge Function `ia`, que llama a Claude con la llave de la consultoría y sin chat; está documentada en [IA.md](./IA.md). Las dos funciones comparten los módulos de `supabase/functions/_shared/app/` (copias de `src/config/` hechas con `npm run mcp:sync`), pero cada una se despliega por separado: desplegar `ia` no toca a `mcp`.
 
 URL del servidor (la que se registra en Claude): **`https://app.mara-perez.online/mcp`**
 

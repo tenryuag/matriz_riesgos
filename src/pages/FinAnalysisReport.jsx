@@ -33,6 +33,7 @@ import {
 import { computeRatios, computeIncome } from "@/config/finCalc";
 import { SemaforoDot } from "@/components/fin/Semaforo";
 import IaInterpretacion from "@/components/fin/IaInterpretacion";
+import { FIN_IA_INTERPRETATION } from "@/config/features";
 
 // Informe del Análisis Financiero (hoja "Cuadros Informe" del Excel
 // MP-AFH1): diez cuadros, cada uno con una gráfica pequeña y una tabla
@@ -616,8 +617,9 @@ export default function FinAnalysisReport() {
         </CardContent>
       </Card>
 
-      {/* Explicación con IA (solo cuando hay cifras; se imprime con los cuadros) */}
-      <IaInterpretacion ready={ready} />
+      {/* Explicación con IA: apagada desde la revisión del 7-dic-2026. Se
+          prende y se apaga en un solo lugar: src/config/features.js. */}
+      {FIN_IA_INTERPRETATION && <IaInterpretacion ready={ready} />}
 
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 text-sm">{error}</div>
