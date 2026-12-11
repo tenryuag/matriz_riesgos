@@ -107,10 +107,10 @@ const translations = {
     registerLoginLink: "Inicia sesión",
     registerCodeInfo: "Necesitas un código de invitación válido para registrarte",
 
-    // Registro: empresa nueva y persona a cargo
+    // Registro: empresa nueva y titular del programa (quien se registra y administra a los usuarios de su empresa)
     registerCompanyTitle: "Registra tu empresa",
     registerSectionCompany: "Datos de la empresa",
-    registerSectionContact: "Persona a cargo",
+    registerSectionContact: "Titular del programa",
     registerSectionAccess: "Acceso a la plataforma",
     registerContactHint: "Es quien administrará la cuenta de la empresa.",
     registerCompanyName: "Nombre de la empresa",
@@ -789,7 +789,7 @@ const translations = {
     companyProfileSaveError: "No se pudieron guardar los datos",
     companyProfileIndustryShort: "Giro o actividad",
     companyProfileSize: "Tamaño",
-    companyProfileContact: "Persona a cargo",
+    companyProfileContact: "Titular del programa",
     companyProfileComplete: "Completar",
     companyProfileIndustry: "Giro o actividad principal",
     companyProfileEmployees: "Número de colaboradores",
@@ -1041,10 +1041,10 @@ const translations = {
     registerLoginLink: "Sign in",
     registerCodeInfo: "You need a valid invitation code to register",
 
-    // Register: new company and person in charge
+    // Register: new company and program holder (the person who signs up and manages the company's users)
     registerCompanyTitle: "Register your company",
     registerSectionCompany: "Company details",
-    registerSectionContact: "Person in charge",
+    registerSectionContact: "Program holder",
     registerSectionAccess: "Sign-in details",
     registerContactHint: "This person will manage the company's account.",
     registerCompanyName: "Company name",
@@ -1722,7 +1722,7 @@ const translations = {
     companyProfileSaveError: "Couldn't save the details",
     companyProfileIndustryShort: "Industry or activity",
     companyProfileSize: "Size",
-    companyProfileContact: "Person in charge",
+    companyProfileContact: "Program holder",
     companyProfileComplete: "Fill in",
     companyProfileIndustry: "Industry or main activity",
     companyProfileEmployees: "Number of employees",
