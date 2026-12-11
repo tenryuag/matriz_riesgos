@@ -464,26 +464,31 @@ export default function FinAnalysisData() {
                       </option>
                     ))}
                   </select>
-                  {/* El motivo va en el contenedor: un botón deshabilitado no
-                      siempre muestra su propio `title` al pasar el cursor. */}
-                  <span data-edit className="flex-shrink-0" title={cutHelp(y)}>
+                  {/* Las dos acciones del renglón van juntas: cuando no caben
+                      junto a la cobertura bajan las dos a la siguiente línea,
+                      y el bote de basura nunca se queda solo. */}
+                  <div data-edit className="flex items-center gap-3 flex-shrink-0">
+                    {/* El motivo va en el contenedor: un botón deshabilitado no
+                        siempre muestra su propio `title` al pasar el cursor. */}
+                    <span className="flex-shrink-0" title={cutHelp(y)}>
+                      <button
+                        type="button"
+                        onClick={() => handleAddCut(y.year)}
+                        disabled={yearBusy || y.id !== latestPartial?.id}
+                        aria-label={`+ Siguiente corte después de ${yearLabel(y)}`}
+                        className="px-3 py-2 rounded-lg glass hover:border-accent text-xs font-subtitle whitespace-nowrap disabled:opacity-50 disabled:pointer-events-none"
+                      >
+                        + Siguiente corte
+                      </button>
+                    </span>
                     <button
-                      type="button"
-                      onClick={() => handleAddCut(y.year)}
-                      disabled={yearBusy || y.id !== latestPartial?.id}
-                      aria-label={`+ Siguiente corte después de ${yearLabel(y)}`}
-                      className="px-3 py-2 rounded-lg glass hover:border-accent text-xs font-subtitle disabled:opacity-50 disabled:pointer-events-none"
+                      onClick={() => handleRemoveYear(y.id)}
+                      className="p-2 rounded-lg hover:bg-red-500/10 text-muted hover:text-red-500 transition-colors flex-shrink-0"
+                      title="Eliminar periodo"
                     >
-                      + Siguiente corte
+                      <Trash2 className="w-4 h-4" />
                     </button>
-                  </span>
-                  <button data-edit
-                    onClick={() => handleRemoveYear(y.id)}
-                    className="p-2 rounded-lg hover:bg-red-500/10 text-muted hover:text-red-500 transition-colors flex-shrink-0"
-                    title="Eliminar periodo"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  </div>
                 </div>
               ))}
             </div>
