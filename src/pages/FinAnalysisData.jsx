@@ -264,6 +264,25 @@ export default function FinAnalysisData() {
     );
   }
 
+  // «+ Corte» solo se ofrece en el parcial más reciente: es el que se
+  // continúa cuando llegan cifras nuevas del año (el corte siguiente o el
+  // cierre). En los años completos y en los parciales anteriores el botón se
+  // muestra deshabilitado, con el motivo al pasar el cursor, para que los
+  // renglones queden parejos. El primer parcial de un año nuevo no pasa por
+  // aquí: se agrega el año con «Año siguiente» y se elige su cobertura.
+  const latestPartial = sortPeriods(years).filter((y) => y.months < 12).pop() || null;
+  const cutHelp = (y) => {
+    if (latestPartial && y.id === latestPartial.id) {
+      return `Agrega otro corte de ${y.year} sin borrar este: el anterior queda como historial`;
+    }
+    const where = latestPartial
+      ? `El siguiente corte se agrega desde el parcial más reciente (${yearLabel(latestPartial)}).`
+      : "Para capturar un parcial, agrega el año con «Año siguiente» y elige su cobertura.";
+    return y.months < 12
+      ? `Este corte ya quedó como historial. ${where}`
+      : `Este año ya está completo. ${where}`;
+  };
+
   return (
     <div className="space-y-8 max-w-3xl mx-auto pb-24">
       {/* Header */}
@@ -401,7 +420,9 @@ export default function FinAnalysisData() {
             razones que lo necesitan (crecimiento en ventas, ROA, ROE y los días) lo ajustan a los
             meses del periodo para que la comparación sea justa. Cuando tengas cifras más recientes
             del mismo año, no edites el corte: usa <strong>+ Corte</strong> para agregar el nuevo
-            (octubre, o el cierre del año) y el anterior se conserva como historial. Las tablas
+            (octubre, o el cierre del año) y el anterior se conserva como historial. El botón está
+            activo solo en el parcial más reciente; para el primer parcial de un año nuevo, agrega el
+            año con <strong>Año siguiente</strong> y elige su cobertura. Las tablas
             muestran el corte más reciente de cada año y el Comparativo de cortes los pone lado a lado.
           </p>
 
@@ -443,15 +464,19 @@ export default function FinAnalysisData() {
                       </option>
                     ))}
                   </select>
-                  <button data-edit
-                    type="button"
-                    onClick={() => handleAddCut(y.year)}
-                    disabled={yearBusy}
-                    className="px-3 py-2 rounded-lg glass hover:border-accent text-xs font-subtitle flex-shrink-0 disabled:opacity-50"
-                    title={`Agrega otro corte de ${y.year} sin borrar este: el anterior queda como historial`}
-                  >
-                    + Corte
-                  </button>
+                  {/* El motivo va en el contenedor: un botón deshabilitado no
+                      siempre muestra su propio `title` al pasar el cursor. */}
+                  <span data-edit className="flex-shrink-0" title={cutHelp(y)}>
+                    <button
+                      type="button"
+                      onClick={() => handleAddCut(y.year)}
+                      disabled={yearBusy || y.id !== latestPartial?.id}
+                      aria-label={`+ Corte de ${yearLabel(y)}`}
+                      className="px-3 py-2 rounded-lg glass hover:border-accent text-xs font-subtitle disabled:opacity-50 disabled:pointer-events-none"
+                    >
+                      + Corte
+                    </button>
+                  </span>
                   <button data-edit
                     onClick={() => handleRemoveYear(y.id)}
                     className="p-2 rounded-lg hover:bg-red-500/10 text-muted hover:text-red-500 transition-colors flex-shrink-0"
