@@ -29,6 +29,9 @@ import { computeIncome, computeEbitda } from "@/config/finCalc";
 import { Delta, DeltaPP } from "@/components/fin/Delta";
 import MoneyInput from "@/components/fin/MoneyInput";
 import ImportStatementsDialog from "@/components/fin/ImportStatementsDialog";
+import { FinPrint, PrintButton } from "@/components/fin/print/FinPrint";
+import { periodRange, printName } from "@/components/fin/print/finPrintUtils";
+import { IncomePrint } from "@/components/fin/print/FinStatementsPrint";
 
 // Estado de Resultados (modelo MP-AFH1). Aquí se capturan las 11 cifras del
 // estado financiero y las 3 partidas que no son efectivo (depreciación y
@@ -193,14 +196,16 @@ export default function FinAnalysisIncome() {
   };
 
   // Cifras calculadas con lo que se está capturando (el Balance solo entra
-  // para los ajustes por diferidos del EBITDA).
-  const { computed, ebitda } = useMemo(() => {
-    const live = { [INCOME_SECTION]: values, [BALANCE_SECTION]: balance };
-    return {
+  // para los ajustes por diferidos del EBITDA). La versión para imprimir usa
+  // las mismas: en papel sale lo que hay en pantalla, guardado o no.
+  const live = useMemo(() => ({ [INCOME_SECTION]: values, [BALANCE_SECTION]: balance }), [values, balance]);
+  const { computed, ebitda } = useMemo(
+    () => ({
       computed: computeIncome({ sections: live, years }),
       ebitda: computeEbitda({ sections: live, years }),
-    };
-  }, [values, balance, years]);
+    }),
+    [live, years]
+  );
 
   // ¿Hay alguna cifra capturada en un año?
   const yearHasData = (yearId) => CAPTURE_KEYS.some((k) => (values[k]?.[yearId] ?? "") !== "");
@@ -231,7 +236,8 @@ export default function FinAnalysisIncome() {
   const colSpan = years.length + 1;
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-24">
+    <>
+    <div className="space-y-8 max-w-5xl mx-auto pb-24 print:hidden">
       {/* Header */}
       <div className="flex items-center gap-4 flex-wrap">
         <Link to={createPageUrl("FinAnalysisHome")}>
@@ -251,7 +257,7 @@ export default function FinAnalysisIncome() {
         {years.length > 0 && (
           <Button data-edit
             variant="outline"
-            className="glass hover:border-accent font-subtitle"
+            className="glass hover:border-accent font-subtitle w-full sm:w-auto"
             onClick={openImport}
             disabled={importBlocked}
             title={importBlocked ? "Espera a que se guarde tu captura" : undefined}
@@ -259,6 +265,9 @@ export default function FinAnalysisIncome() {
             <Sparkles className="w-4 h-4 mr-2" /> Importar desde PDF
           </Button>
         )}
+        {/* En móvil cada botón pasa a su propia línea (la fila envuelve): antes
+            «Importar desde PDF» se encimaba con el título. */}
+        {years.length > 0 && <PrintButton className="w-full sm:w-auto" />}
       </div>
 
       <ImportStatementsDialog
@@ -466,5 +475,15 @@ export default function FinAnalysisIncome() {
 
       <SaveStatusBar status={saveStatus} onSaveNow={flush} />
     </div>
+
+    {/* Lo que va al papel: el estado en solo lectura, sin controles. */}
+    <FinPrint columns={years.length} name={printName("Estado de Resultados", analysis?.company_name)}>
+      <IncomePrint
+        meta={{ company: analysis?.company_name, period: periodRange(years), currency: analysis?.currency }}
+        years={years}
+        sections={live}
+      />
+    </FinPrint>
+    </>
   );
 }

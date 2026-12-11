@@ -26,9 +26,14 @@ import { computeBalance } from "@/config/finCalc";
 import { Delta } from "@/components/fin/Delta";
 import MoneyInput from "@/components/fin/MoneyInput";
 import ImportStatementsDialog from "@/components/fin/ImportStatementsDialog";
-
-// Variación anual de los totales: más activo o capital es bueno (verde); más pasivo, no (rojo).
-const TOTAL_BETTER = { activoCirculante: "higher", totalActivo: "higher", pasivoCirculante: "lower", totalPasivo: "lower", totalCapital: "higher", totalPasivoCapital: "neutral", resultadoPeriodo: "higher" };
+import { FinPrint, PrintButton } from "@/components/fin/print/FinPrint";
+import { periodRange, printName } from "@/components/fin/print/finPrintUtils";
+import { BalancePrint } from "@/components/fin/print/FinStatementsPrint";
+import {
+  BALANCE_TOTAL_BETTER as TOTAL_BETTER,
+  BALANCE_STRONG_TOTALS as STRONG_TOTALS,
+  BALANCE_TOLERANCE as TOLERANCE,
+} from "@/lib/finStatementRows";
 
 // Balance General por periodo (modelo MP-AFH1): 27 cuentas capturadas en
 // cinco grupos, subtotales en vivo, la fila automática "Resultado neto del
@@ -38,12 +43,6 @@ const TOTAL_BETTER = { activoCirculante: "higher", totalActivo: "higher", pasivo
 // Reservas y Resultados acumulados (marcadas `signed` en el catálogo) van en
 // negativo cuando hay déficit o pérdidas acumuladas; la pantalla lo avisa con
 // el chip "± con signo" y una pista bajo la etiqueta.
-
-// Totales que se resaltan (los demás son subtotales intermedios).
-const STRONG_TOTALS = new Set(["totalActivo", "totalPasivo", "totalCapital", "totalPasivoCapital"]);
-
-// Tolerancia para dar por cuadrado un año (cifras en miles).
-const TOLERANCE = 0.5;
 
 // Porcentaje sobre el total activo, bajo cada cifra (como en el Excel).
 // `blank`: deja la línea vacía (celda sin captura) en vez de "—".
@@ -144,10 +143,9 @@ export default function FinAnalysisBalance() {
 
   // Totales en vivo. El resultado del periodo sale del Estado de Resultados
   // guardado; por eso la sección income viaja junto con la captura del balance.
-  const totals = useMemo(
-    () => computeBalance({ sections: { [BALANCE_SECTION]: values, [INCOME_SECTION]: incomeStored }, years }),
-    [values, incomeStored, years]
-  );
+  // La versión para imprimir usa las mismas cifras que la pantalla.
+  const live = useMemo(() => ({ [BALANCE_SECTION]: values, [INCOME_SECTION]: incomeStored }), [values, incomeStored]);
+  const totals = useMemo(() => computeBalance({ sections: live, years }), [live, years]);
 
   // Años con alguna cuenta del balance capturada / con Estado de Resultados.
   const hasBalance = (yearId) => ALL_BALANCE_KEYS.some((k) => toNumber(values[k]?.[yearId]) != null);
@@ -167,7 +165,8 @@ export default function FinAnalysisBalance() {
   const missingIncome = capturedYears.filter((y) => !hasIncome(y.id));
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-24">
+    <>
+    <div className="space-y-8 max-w-5xl mx-auto pb-24 print:hidden">
       {/* Header */}
       <div className="flex items-center gap-4 flex-wrap">
         <Link to={createPageUrl("FinAnalysisHome")}>
@@ -187,7 +186,7 @@ export default function FinAnalysisBalance() {
         {years.length > 0 && (
           <Button data-edit
             variant="outline"
-            className="glass hover:border-accent font-subtitle"
+            className="glass hover:border-accent font-subtitle w-full sm:w-auto"
             onClick={openImport}
             disabled={importBlocked}
             title={importBlocked ? "Espera a que se guarde tu captura" : undefined}
@@ -195,6 +194,9 @@ export default function FinAnalysisBalance() {
             <Sparkles className="w-4 h-4 mr-2" /> Importar desde PDF
           </Button>
         )}
+        {/* En móvil cada botón pasa a su propia línea (la fila envuelve): antes
+            «Importar desde PDF» se encimaba con el título. */}
+        {years.length > 0 && <PrintButton className="w-full sm:w-auto" />}
       </div>
 
       <ImportStatementsDialog
@@ -457,5 +459,15 @@ export default function FinAnalysisBalance() {
 
       <SaveStatusBar status={saveStatus} onSaveNow={flush} />
     </div>
+
+    {/* Lo que va al papel: el balance en solo lectura, sin controles. */}
+    <FinPrint columns={years.length} name={printName("Balance General", analysis?.company_name)}>
+      <BalancePrint
+        meta={{ company: analysis?.company_name, period: periodRange(years), currency: analysis?.currency }}
+        years={years}
+        sections={live}
+      />
+    </FinPrint>
+    </>
   );
 }

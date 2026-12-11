@@ -20,7 +20,11 @@ import {
   formatRatio,
   toNumber,
 } from "@/config/finConfig";
-import { computeRatios, summarizeRatios, ratioTrend } from "@/config/finCalc";
+import { computeRatios, summarizeRatios } from "@/config/finCalc";
+import { ratioTrendMark } from "@/lib/finStatementRows";
+import { FinPrint, PrintButton } from "@/components/fin/print/FinPrint";
+import { periodRange, printName } from "@/components/fin/print/finPrintUtils";
+import { RatiosPrint } from "@/components/fin/print/FinStatementsPrint";
 import { SemaforoDot, SemaforoBadge } from "@/components/fin/Semaforo";
 import { STATUS_STYLES } from "@/components/fin/semaforoStyles";
 
@@ -35,7 +39,6 @@ import { STATUS_STYLES } from "@/components/fin/semaforoStyles";
 // anualizan en periodos parciales; lo demás usa las cifras reales.
 
 const isPartial = (y) => y && y.months < 12;
-const isNum = (v) => typeof v === "number" && isFinite(v);
 
 // Indicadores que se anualizan cuando el periodo es parcial.
 const ANNUALIZED_KEYS = new Set(["crecimiento_ventas", "roa", "roe"]);
@@ -86,39 +89,13 @@ RatioCell.propTypes = {
   reason: PropTypes.string,
 };
 
-// Tendencia del último periodo contra el anterior. La flecha indica hacia
-// dónde se movió el valor; en los indicadores con semáforo el color dice si
-// eso es bueno o malo; en los informativos la flecha va en gris, porque
-// "más" no es necesariamente mejor. Como el glifo solo no lo transmite, un
-// texto solo para lectores de pantalla lo dice en palabras (el glifo va
-// aria-hidden).
-function TrendCell({ def, trend, curr, prev }) {
-  let glyph = "—";
-  let cls = "text-muted";
-  let title = "Sin tendencia";
-  const both = isNum(curr) && isNum(prev);
-  // Si el valor formateado no cambia (6.6% → 6.6%), una flecha confundiría:
-  // se muestra como "sin cambio apreciable".
-  const sameText = both && formatRatio(def, curr) === formatRatio(def, prev);
-  if (!def.semaforo && !def.trendBetter) {
-    // Informativo sin dirección buena definida: solo dirección, sin color.
-    if (both && (sameText || Math.abs(curr - prev) < 1e-9)) {
-      glyph = "=";
-      title = "Sin cambio apreciable";
-    } else if (both) {
-      glyph = curr > prev ? "▲" : "▼";
-      title = curr > prev ? "Subió respecto al periodo anterior" : "Bajó respecto al periodo anterior";
-    }
-  } else if (trend === "igual" || (trend != null && sameText)) {
-    glyph = "=";
-    title = trend === "igual" ? "Sin cambio" : "Sin cambio apreciable";
-  } else if (trend === "mejora" || trend === "empeora") {
-    const up = (curr ?? 0) >= (prev ?? 0);
-    glyph = up ? "▲" : "▼";
-    cls = `${trend === "mejora" ? STATUS_STYLES.verde.text : STATUS_STYLES.rojo.text} font-subtitle`;
-    const dir = up ? "Subió" : "Bajó";
-    title = trend === "mejora" ? `${dir}: mejora respecto al periodo anterior` : `${dir}: empeora respecto al periodo anterior`;
-  }
+// Tendencia del último periodo contra el anterior (ver ratioTrendMark, que
+// comparte con la versión para imprimir). Como el glifo solo no transmite si
+// el cambio es bueno o malo, un texto solo para lectores de pantalla lo dice
+// en palabras (el glifo va aria-hidden).
+function TrendCell({ def, curr, prev }) {
+  const { glyph, tone, title } = ratioTrendMark(def, curr, prev);
+  const cls = tone ? `${tone === "mejora" ? STATUS_STYLES.verde.text : STATUS_STYLES.rojo.text} font-subtitle` : "text-muted";
   return (
     // `relative`: el texto sr-only es absoluto y sin ancestro posicionado se
     // salía del contenedor con scroll, provocando scroll horizontal en móvil.
@@ -133,7 +110,6 @@ function TrendCell({ def, trend, curr, prev }) {
 
 TrendCell.propTypes = {
   def: defShape.isRequired,
-  trend: PropTypes.oneOf(["mejora", "empeora", "igual"]),
   curr: PropTypes.number,
   prev: PropTypes.number,
 };
@@ -226,7 +202,7 @@ function RatioGroupCard({ group, defs, years, ratios, expanded, onToggle }) {
                         />
                       );
                     })}
-                    {hasTrend && <TrendCell def={def} trend={ratioTrend(def, currV, prevV)} curr={currV} prev={prevV} />}
+                    {hasTrend && <TrendCell def={def} curr={currV} prev={prevV} />}
                   </tr>
                   {open && (
                     <tr className="bg-accent/5 border-b border-card-border/50">
@@ -373,6 +349,7 @@ QuickRead.propTypes = {
 };
 
 export default function FinAnalysisRatios() {
+  const [analysis, setAnalysis] = useState(null); // nombre de la empresa, para el papel
   const [allYears, setYears] = useState([]);
   const periods = useFinPeriods(allYears);
   const { years } = periods;
@@ -392,6 +369,7 @@ export default function FinAnalysisRatios() {
         // además del Balance usa las capturas complementarias de `cashflow`.
         FinValue.getSections(a.id, [INCOME_SECTION, BALANCE_SECTION, CASHFLOW_SECTION]),
       ]);
+      setAnalysis(a);
       setYears(ys);
       setSections(stored);
     } catch (err) {
@@ -441,15 +419,16 @@ export default function FinAnalysisRatios() {
   const lastHasBalance = !!last && hasAnyForYear(sections[BALANCE_SECTION], last.id);
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-24">
+    <>
+    <div className="space-y-8 max-w-5xl mx-auto pb-24 print:hidden">
       {/* Header */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <Link to={createPageUrl("FinAnalysisHome")}>
           <Button variant="ghost" size="icon" className="glass">
             <ArrowLeft className="w-5 h-5" />
           </Button>
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
           <div className="w-12 h-12 bg-cyan-500/15 rounded-2xl flex items-center justify-center flex-shrink-0">
             <Gauge className="w-6 h-6 text-cyan-500" />
           </div>
@@ -461,6 +440,8 @@ export default function FinAnalysisRatios() {
             </p>
           </div>
         </div>
+        {/* En móvil pasa a su propia línea (la fila envuelve). */}
+        {!error && years.length > 0 && !noData && <PrintButton className="w-full sm:w-auto" />}
       </div>
 
       {/* Intro */}
@@ -565,5 +546,15 @@ export default function FinAnalysisRatios() {
         </Link>
       </div>
     </div>
+
+    {/* Lo que va al papel: los seis grupos en una sola tabla. */}
+    <FinPrint columns={years.length + 1} name={printName("Razones financieras", analysis?.company_name)}>
+      <RatiosPrint
+        meta={{ company: analysis?.company_name, period: periodRange(years), currency: analysis?.currency }}
+        years={years}
+        sections={sections}
+      />
+    </FinPrint>
+    </>
   );
 }
