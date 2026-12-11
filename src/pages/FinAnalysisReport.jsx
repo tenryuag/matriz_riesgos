@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import PropTypes from "prop-types";
 import { createPageUrl } from "@/utils";
 import { FinAnalysis, FinYear, FinValue } from "@/api/entities";
-import { ArrowLeft, BarChart3, Sparkles, Printer, Info } from "lucide-react";
+import { ArrowLeft, BarChart3, Sparkles, Info } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -34,6 +34,9 @@ import { computeRatios, computeIncome } from "@/config/finCalc";
 import { SemaforoDot } from "@/components/fin/Semaforo";
 import IaInterpretacion from "@/components/fin/IaInterpretacion";
 import { FIN_IA_INTERPRETATION } from "@/config/features";
+import { FinPrint, PrintDoc, PrintDot, PrintButton } from "@/components/fin/print/FinPrint";
+import { periodRange, moneyUnit, periodWidths, printName } from "@/components/fin/print/finPrintUtils";
+import { IncomePrint, BalancePrint, CashflowPrint, RatiosPrint } from "@/components/fin/print/FinStatementsPrint";
 
 // Informe del Análisis Financiero (hoja "Cuadros Informe" del Excel
 // MP-AFH1): diez cuadros, cada uno con una gráfica pequeña y una tabla
@@ -41,9 +44,12 @@ import { FIN_IA_INTERPRETATION } from "@/config/features";
 // financieras ya calculadas (computeRatios) más dos cifras que el catálogo no
 // trae: el gasto operativo como % de ventas (Estado de Resultados) y el
 // efectivo al cierre (Balance). Aquí no se captura nada.
-// Impresión: `window.print()`; las utilidades `print:hidden` (una regla
-// @media print de Tailwind) ocultan cabecera, intro y navegación, y
-// `break-inside-avoid` evita que un cuadro se parta entre dos hojas.
+//
+// Impresión («Imprimir o guardar en PDF»): al papel no va esta pantalla sino
+// un documento aparte (<FinPrint>, ver src/components/fin/print): los diez
+// cuadros y, después, los cuatro estados financieros, cada uno en hoja nueva.
+// Las gráficas del papel tienen medida fija (no dependen del ancho de la
+// ventana) y ningún cuadro se parte entre dos hojas.
 
 const isPartial = (y) => y && y.months < 12;
 
@@ -289,55 +295,85 @@ ChartTooltip.propTypes = {
 // el formato de la primera serie (todas las series de una gráfica comparten
 // tipo de cifra). Las barras llevan una línea en cero porque varias cifras
 // (ciclo, flujos, coberturas) pueden ser negativas.
-function MiniChart({ type, data, series, className = "h-48", compact = false }) {
+// `fixed` ({ width, height }): medida fija para el papel; la gráfica se
+// dibuja sin medir su contenedor y la hoja de impresión la ajusta al ancho.
+function MiniChart({ type, data, series, className = "h-48", compact = false, fixed = null }) {
   const format = defOf(series[0].key)?.format;
   const named = series.map((s) => ({ ...s, name: s.name ?? defOf(s.key)?.label ?? s.key }));
   const axis = {
-    tick: { fill: "var(--foreground-muted)", fontSize: compact ? 10 : 11 },
+    tick: { fill: "var(--foreground-muted)", fontSize: compact || fixed ? 10 : 11 },
     axisLine: false,
     tickLine: false,
   };
+  // En el papel la gráfica es más baja: se piden todas las marcas del eje
+  // vertical para que la escala no quede con saltos disparejos.
+  const yAxisExtra = fixed ? { interval: 0 } : {};
   // Margen derecho para que el último rótulo del eje ("jun 2026") no se corte.
   const margin = { top: 4, right: 28, left: 0, bottom: 0 };
   // En las minigráficas divididas solo cabe el año ("2026"); el periodo parcial
   // ya lo aclara la nota del informe.
-  const xAxisExtra = compact ? { tickFormatter: (v) => String(v).slice(-4) } : {};
+  // En el papel, con pocos periodos, sí cabe el rótulo completo (y dos cortes
+  // del mismo año no salen ambos como "2026").
+  const shortTicks = compact && !(fixed && data.length <= 5);
+  const xAxisExtra = shortTicks ? { tickFormatter: (v) => String(v).slice(-4) } : {};
+  const size = fixed ? { width: fixed.width, height: fixed.height } : {};
+  const chart =
+    type === "line" ? (
+      <LineChart data={data} margin={margin} {...size}>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--card-border)" vertical={false} />
+        <XAxis dataKey="name" interval={0} {...axis} {...xAxisExtra} />
+        <YAxis {...axis} {...yAxisExtra} tickFormatter={axisFormatter(format)} width={48} />
+        <Tooltip content={<ChartTooltip series={named} />} cursor={{ stroke: "var(--card-border)" }} />
+        {named.map((s) => (
+          <Line
+            key={s.key}
+            type="monotone"
+            dataKey={s.key}
+            name={s.name}
+            stroke={s.color}
+            strokeWidth={2}
+            dot={{ r: 3, strokeWidth: 0, fill: s.color }}
+            activeDot={{ r: 4 }}
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    ) : (
+      <BarChart data={data} margin={margin} {...size}>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--card-border)" vertical={false} />
+        <XAxis dataKey="name" interval={0} {...axis} {...xAxisExtra} />
+        <YAxis {...axis} {...yAxisExtra} tickFormatter={axisFormatter(format)} width={48} />
+        <ReferenceLine y={0} stroke="var(--foreground-muted)" strokeOpacity={0.4} />
+        <Tooltip content={<ChartTooltip series={named} />} cursor={{ fill: "var(--card-border)" }} />
+        {named.map((s) => (
+          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+        ))}
+      </BarChart>
+    );
+
+  if (fixed) {
+    return (
+      <div>
+        <div className="fin-chart">{chart}</div>
+        {named.length > 1 && (
+          <div className="fin-legend">
+            {named.map((s) => (
+              <span key={s.key}>
+                <span className="fin-legend-swatch" style={{ backgroundColor: s.color }} />
+                {s.name}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className={className}>
         <ResponsiveContainer width="100%" height="100%">
-          {type === "line" ? (
-            <LineChart data={data} margin={margin}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--card-border)" vertical={false} />
-              <XAxis dataKey="name" interval={0} {...axis} {...xAxisExtra} />
-              <YAxis {...axis} tickFormatter={axisFormatter(format)} width={48} />
-              <Tooltip content={<ChartTooltip series={named} />} cursor={{ stroke: "var(--card-border)" }} />
-              {named.map((s) => (
-                <Line
-                  key={s.key}
-                  type="monotone"
-                  dataKey={s.key}
-                  name={s.name}
-                  stroke={s.color}
-                  strokeWidth={2}
-                  dot={{ r: 3, strokeWidth: 0, fill: s.color }}
-                  activeDot={{ r: 4 }}
-                  isAnimationActive={false}
-                />
-              ))}
-            </LineChart>
-          ) : (
-            <BarChart data={data} margin={margin}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--card-border)" vertical={false} />
-              <XAxis dataKey="name" interval={0} {...axis} {...xAxisExtra} />
-              <YAxis {...axis} tickFormatter={axisFormatter(format)} width={48} />
-              <ReferenceLine y={0} stroke="var(--foreground-muted)" strokeOpacity={0.4} />
-              <Tooltip content={<ChartTooltip series={named} />} cursor={{ fill: "var(--card-border)" }} />
-              {named.map((s) => (
-                <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} isAnimationActive={false} />
-              ))}
-            </BarChart>
-          )}
+          {chart}
         </ResponsiveContainer>
       </div>
       {named.length > 1 && (
@@ -360,24 +396,45 @@ MiniChart.propTypes = {
   series: PropTypes.arrayOf(seriesShape).isRequired,
   className: PropTypes.string,
   compact: PropTypes.bool,
+  fixed: PropTypes.shape({ width: PropTypes.number.isRequired, height: PropTypes.number.isRequired }),
 };
+
+// Medidas de las gráficas en el papel (la hoja de impresión las ajusta al
+// ancho disponible conservando la proporción).
+const PRINT_CHART = { width: 700, height: 122 };
+const PRINT_CHART_HALF = { width: 344, height: 116 };
 
 // La gráfica de un cuadro: una sola, o dos pequeñas lado a lado (`split`)
 // cuando las cifras no comparten escala (porcentaje y días, por ejemplo).
-function CuadroChart({ chart, model }) {
+// `print`: versión para el papel, de medida fija.
+function CuadroChart({ chart, model, print = false }) {
   if (chart.type === "split") {
     return (
-      <div className="grid grid-cols-2 gap-3">
+      <div className={print ? "fin-chart-pair" : "grid grid-cols-2 gap-3"}>
         {chart.parts.map((part) => (
           <div key={part.caption}>
-            <p className="text-[11px] text-muted text-center mb-1">{part.caption}</p>
-            <MiniChart type={part.type} data={model.chartData(part.series)} series={part.series} className="h-40" compact />
+            <p className={print ? "fin-chart-caption" : "text-[11px] text-muted text-center mb-1"}>{part.caption}</p>
+            <MiniChart
+              type={part.type}
+              data={model.chartData(part.series)}
+              series={part.series}
+              className="h-40"
+              compact
+              fixed={print ? PRINT_CHART_HALF : null}
+            />
           </div>
         ))}
       </div>
     );
   }
-  return <MiniChart type={chart.type} data={model.chartData(chart.series)} series={chart.series} />;
+  return (
+    <MiniChart
+      type={chart.type}
+      data={model.chartData(chart.series)}
+      series={chart.series}
+      fixed={print ? PRINT_CHART : null}
+    />
+  );
 }
 
 CuadroChart.propTypes = {
@@ -387,6 +444,7 @@ CuadroChart.propTypes = {
     parts: PropTypes.array,
   }).isRequired,
   model: modelShape.isRequired,
+  print: PropTypes.bool,
 };
 
 // Tabla compacta de un cuadro: una fila por indicador y una columna por año.
@@ -474,6 +532,102 @@ CuadroCard.propTypes = {
   model: modelShape.isRequired,
 };
 
+// Los diez cuadros en el papel: un documento cuyo encabezado se repite en
+// cada hoja; cada cuadro (título, gráfica y tabla) es una fila que no se
+// parte entre dos hojas.
+function CuadrosPrint({ meta, years, model }) {
+  const last = years[years.length - 1];
+  return (
+    <PrintDoc
+      meta={meta}
+      title="Informe financiero"
+      unit={moneyUnit(meta.currency)}
+      cols={1}
+      notes={
+        <>
+          <p>
+            <PrintDot status="verde" />
+            Sano&nbsp;&nbsp;&nbsp;
+            <PrintDot status="ambar" />
+            Vigilar&nbsp;&nbsp;&nbsp;
+            <PrintDot status="rojo" />
+            Atender&nbsp;&nbsp;&nbsp;
+            <PrintDot />
+            No aplica. Los puntos de color siguen el semáforo de las Razones financieras, con umbrales de referencia
+            general; las cifras sin punto son informativas.
+          </p>
+          <p>
+            Las cifras en miles son montos; los porcentajes, días y veces son indicadores. Días con saldos al cierre
+            (sin promedios) sobre meses × 30.
+            {isPartial(last) &&
+              ` ${yearLabel(last)} es un periodo parcial de ${last.months} meses: el crecimiento en ventas, el ROA y el ROE están anualizados; los días se calculan sobre ${last.months * 30} días; el resto son cifras reales del periodo.`}
+          </p>
+        </>
+      }
+    >
+      {CUADROS.map((c, i) => (
+        <tr key={c.key} className="fin-card">
+          <td>
+            <div className="fin-card-box">
+              <div className="fin-card-title">
+                {i + 1}. {c.title}
+              </div>
+              {c.hint && <div className="fin-card-hint">{c.hint}</div>}
+              <CuadroChart chart={c.chart} model={model} print />
+              <table>
+                <colgroup>
+                  {periodWidths(years.length).map((w, k) => (
+                    <col key={k} style={w ? { width: w } : undefined} />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr className="fin-cols">
+                    <th>Concepto</th>
+                    {years.map((y) => (
+                      <th key={y.id}>
+                        {yearLabel(y)}
+                        {isPartial(y) && <span className="fin-sub fin-sub--nowrap">parcial</span>}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.rows.map((key) => {
+                    const def = defOf(key);
+                    if (!def) return null;
+                    return (
+                      <tr key={key}>
+                        <td>{def.label}</td>
+                        {years.map((y) => {
+                          const v = model.value(key, y);
+                          const reason = model.reason(key, y);
+                          return (
+                            <td key={y.id} className="fin-num">
+                              {def.semaforo && <PrintDot status={model.status(key, y)} />}
+                              {formatRatio(def, v)}
+                              {v == null && reason && <span className="fin-sub">{reason}</span>}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </td>
+        </tr>
+      ))}
+    </PrintDoc>
+  );
+}
+
+CuadrosPrint.propTypes = {
+  meta: PropTypes.shape({ company: PropTypes.string, period: PropTypes.string, currency: PropTypes.string }).isRequired,
+  years: PropTypes.arrayOf(yearShape).isRequired,
+  model: modelShape.isRequired,
+};
+
 // Lectura unificada de las cifras del informe por indicador y año.
 function buildModel({ sections, years }) {
   const ratios = computeRatios({ sections, years });
@@ -553,17 +707,16 @@ export default function FinAnalysisReport() {
   }
 
   const last = years.length ? years[years.length - 1] : null;
-  const first = years.length ? years[0] : null;
   const hasIncome = hasAny(sections[INCOME_SECTION]);
   const hasBalance = hasAny(sections[BALANCE_SECTION]);
   const ready = years.length > 0 && !model.noData;
-  const period =
-    years.length > 1 ? `${yearLabel(first)} – ${yearLabel(last)}` : last ? yearLabel(last) : "";
+  const meta = { company: analysis?.company_name, period: periodRange(years), currency: analysis?.currency };
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-24 print:pb-0">
+    <>
+    <div className="space-y-8 max-w-5xl mx-auto pb-24 print:hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center gap-4 print:hidden">
+      <div className="flex flex-wrap items-center gap-4">
         <Link to={createPageUrl("FinAnalysisHome")}>
           <Button variant="ghost" size="icon" className="glass">
             <ArrowLeft className="w-5 h-5" />
@@ -583,27 +736,11 @@ export default function FinAnalysisReport() {
           </div>
         </div>
         {/* En móvil pasa a su propia línea (la fila envuelve) para no desbordar la página. */}
-        {ready && (
-          <Button
-            onClick={() => window.print()}
-            variant="outline"
-            className="glass hover:border-accent font-subtitle flex-shrink-0 w-full sm:w-auto"
-          >
-            <Printer className="w-4 h-4 mr-2" /> Imprimir
-          </Button>
-        )}
-      </div>
-
-      {/* Título para impresión */}
-      <div className="hidden print:block">
-        <h1 className="text-2xl font-title">{analysis?.company_name || "Análisis Financiero"}</h1>
-        <p className="text-sm text-muted">
-          Informe financiero{period ? ` · ${period}` : ""} · cifras en miles
-        </p>
+        {ready && <PrintButton className="w-full sm:w-auto" />}
       </div>
 
       {/* Intro */}
-      <Card className="glass print:hidden">
+      <Card className="glass">
         <CardContent className="p-6 flex items-start gap-4">
           <div className="w-10 h-10 bg-accent/20 rounded-xl flex items-center justify-center flex-shrink-0">
             <Sparkles className="w-5 h-5 text-accent" />
@@ -611,8 +748,10 @@ export default function FinAnalysisReport() {
           <p className="text-sm text-muted leading-relaxed">
             Este informe <strong>se arma solo</strong> con las razones financieras ya calculadas: cada
             cuadro trae una gráfica y su tabla por año, en el mismo orden que el modelo original.
-            Las cifras en miles son montos; los porcentajes, días y veces son indicadores. Usa el botón{" "}
-            <strong>Imprimir</strong> para llevarlo a PDF o papel.
+            Las cifras en miles son montos; los porcentajes, días y veces son indicadores. Con el botón{" "}
+            <strong>Imprimir o guardar en PDF</strong> lo llevas a papel: el documento trae los cuadros y,
+            después, el Estado de Resultados, el Balance General, el Estado de cambios y las Razones
+            financieras.
           </p>
         </CardContent>
       </Card>
@@ -697,7 +836,7 @@ export default function FinAnalysisReport() {
       )}
 
       {/* Navegación */}
-      <div className="flex justify-between gap-3 flex-wrap print:hidden">
+      <div className="flex justify-between gap-3 flex-wrap">
         <Link to={createPageUrl("FinAnalysisRatios")}>
           <Button variant="outline" className="glass hover:border-accent font-subtitle">
             <ArrowLeft className="w-4 h-4 mr-2" /> Razones financieras
@@ -710,5 +849,18 @@ export default function FinAnalysisReport() {
         </Link>
       </div>
     </div>
+
+    {/* Lo que va al papel: los cuadros y, en hoja nueva cada uno, los cuatro
+        estados financieros. */}
+    {!error && ready && (
+      <FinPrint columns={years.length} name={printName("Informe financiero", analysis?.company_name)}>
+        <CuadrosPrint meta={meta} years={years} model={model} />
+        <IncomePrint meta={meta} years={years} sections={sections} breakBefore />
+        <BalancePrint meta={meta} years={years} sections={sections} breakBefore />
+        <CashflowPrint meta={meta} years={years} sections={sections} breakBefore />
+        <RatiosPrint meta={meta} years={years} sections={sections} breakBefore />
+      </FinPrint>
+    )}
+    </>
   );
 }
