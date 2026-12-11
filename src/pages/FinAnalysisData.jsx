@@ -264,7 +264,7 @@ export default function FinAnalysisData() {
     );
   }
 
-  // «+ Corte» solo se ofrece en el parcial más reciente: es el que se
+  // «+ Siguiente corte» solo se ofrece en el parcial más reciente: es el que se
   // continúa cuando llegan cifras nuevas del año (el corte siguiente o el
   // cierre). En los años completos y en los parciales anteriores el botón se
   // muestra deshabilitado, con el motivo al pasar el cursor, para que los
@@ -419,7 +419,7 @@ export default function FinAnalysisData() {
             ejemplo, cifras acumuladas a junio): los estados financieros lo muestran tal cual, y las
             razones que lo necesitan (crecimiento en ventas, ROA, ROE y los días) lo ajustan a los
             meses del periodo para que la comparación sea justa. Cuando tengas cifras más recientes
-            del mismo año, no edites el corte: usa <strong>+ Corte</strong> para agregar el nuevo
+            del mismo año, no edites el corte: usa <strong>+ Siguiente corte</strong> para agregar el nuevo
             (octubre, o el cierre del año) y el anterior se conserva como historial. El botón está
             activo solo en el parcial más reciente; para el primer parcial de un año nuevo, agrega el
             año con <strong>Año siguiente</strong> y elige su cobertura. Las tablas
@@ -471,10 +471,10 @@ export default function FinAnalysisData() {
                       type="button"
                       onClick={() => handleAddCut(y.year)}
                       disabled={yearBusy || y.id !== latestPartial?.id}
-                      aria-label={`+ Corte de ${yearLabel(y)}`}
+                      aria-label={`+ Siguiente corte después de ${yearLabel(y)}`}
                       className="px-3 py-2 rounded-lg glass hover:border-accent text-xs font-subtitle disabled:opacity-50 disabled:pointer-events-none"
                     >
-                      + Corte
+                      + Siguiente corte
                     </button>
                   </span>
                   <button data-edit

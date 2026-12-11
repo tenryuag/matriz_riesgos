@@ -284,7 +284,7 @@ export default function FinAnalysisCuts() {
           </div>
           <p className="text-sm text-muted leading-relaxed">
             Esta pantalla <strong>se calcula sola</strong> con los periodos que tienes en Datos generales. Cada vez que
-            tengas cifras más recientes del mismo año, agrégalas ahí con <strong>+ Corte</strong> en lugar de editar el
+            tengas cifras más recientes del mismo año, agrégalas ahí con <strong>+ Siguiente corte</strong> en lugar de editar el
             parcial: el anterior se conserva y aquí los ves lado a lado. Elige el corte que quieres analizar y léelo
             contra sus referencias.
           </p>
